@@ -1,6 +1,8 @@
 export interface RenderRequest {
   documentType: string;
   templateVersion: string;
+  /** sha256(templateVersion + canonical data): what the footer QR points at (known pre-render). */
+  contentHash: string;
   /** Validated by the renderer against the template's schema. */
   data: Record<string, unknown>;
   capturedAt: Date;

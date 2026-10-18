@@ -174,7 +174,7 @@ export class Worker {
         throw new PermanentRenderError('snapshot_corrupt', 'snapshot does not match its content hash');
       }
 
-      const out = await this.d.renderer.render({ ...snap, capturedAt, strategy: job.strategy });
+      const out = await this.d.renderer.render({ ...snap, contentHash: job.content_hash, capturedAt, strategy: job.strategy });
       const { pdf } = pinPdfDates(out.pdf, capturedAt);
       const sha256 = bytesSha256(pdf);
       const s3Key = documentKey(job.content_hash, sha256);

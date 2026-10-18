@@ -14,11 +14,16 @@ import {
   getBundle,
   getDocument,
   getDocuments,
+  auditLedger,
   getRequest,
+  ledgerByContentHash,
+  ledgerBySha256,
+  type LedgerView,
   queueDepth,
   recentCounts,
 } from '../db/repo.js';
 import { BulkRenderRequest, IdempotencyKey, SingleRenderRequest } from '../shared/schemas.js';
+import { VERIFY_CSP, verifyPage } from '../verify/page.js';
 import { summarizeRequest } from '../shared/state.js';
 import { type LocalStorage, type Storage, assertSafeKey } from '../storage/storage.js';
 import { type SubmitOutcome, submit } from '../service/submit.js';
@@ -42,7 +47,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   const tokenDigest = sha(cfg.SERVICE_TOKEN);
 
   // ---- auth: the monolith owns identity; we trust a shared service token --------------
-  const PUBLIC = [/^\/healthz$/, /^\/readyz$/, /^\/metrics$/, /^\/v1\/files\//];
+  // /v1/verify is public by design: whoever scans a QR code on a printed document has no token.
+  const PUBLIC = [/^\/healthz$/, /^\/readyz$/, /^\/metrics$/, /^\/v1\/files\//, /^\/v1\/verify(\/|\?|$)/];
   app.addHook('onRequest', async (req, reply) => {
     const path = req.url.split('?')[0] ?? '';
     if (PUBLIC.some((re) => re.test(path))) return;
@@ -305,6 +311,75 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         .send(createReadStream(file, { start, end }));
     }
     return reply.header('Content-Length', size).send(createReadStream(file));
+  });
+
+  // ---- public verification (04 C5) ------------------------------------------------------
+  // Reachable without a token on purpose: a person scanning the QR on a printed invoice has
+  // none. Answers carry no customer data, only what the ledger records about the file.
+  const ContentHash = z.string().regex(/^[0-9a-f]{64}$/);
+  const MAX_VERIFY_BYTES = 32 * 1024 * 1024;
+  app.addContentTypeParser(['application/pdf', 'application/octet-stream'], { parseAs: 'buffer', bodyLimit: MAX_VERIFY_BYTES }, (_req, body, done) =>
+    done(null, body),
+  );
+
+  const ledgerFacts = (row: LedgerView): Record<string, unknown> => ({
+    issuedAt: row.generated_at.toISOString(),
+    templateVersion: row.template_version,
+    rendererVersion: row.renderer_version,
+    sha256: row.sha256,
+    sizeBytes: Number(row.byte_size),
+    ledgerSeq: Number(row.seq),
+  });
+
+  app.get('/v1/verify/:contentHash', async (req, reply) => {
+    const wantsHtml = (req.headers.accept ?? '').includes('text/html');
+    const h = ContentHash.safeParse((req.params as { contentHash: string }).contentHash);
+    const row = h.success ? await ledgerByContentHash(pool, h.data) : null;
+    if (!row) {
+      return wantsHtml
+        ? reply.code(404).type('text/html; charset=utf-8').header('Content-Security-Policy', VERIFY_CSP).send(verifyPage('unknown', {}))
+        : reply.code(404).send({ verdict: 'unknown' });
+    }
+    const verdict = row.entry_ok === true ? 'issued' : 'record_integrity_failure';
+    const facts = ledgerFacts(row);
+    return wantsHtml
+      ? reply.type('text/html; charset=utf-8').header('Content-Security-Policy', VERIFY_CSP).send(verifyPage(verdict, facts))
+      : reply.send({ verdict, ...facts });
+  });
+
+  app.post('/v1/verify', async (req, reply) => {
+    const body = req.body;
+    if (!Buffer.isBuffer(body) || body.length === 0) {
+      return reply.code(400).send({ error: 'empty_body', message: 'send the PDF as the request body with Content-Type: application/pdf' });
+    }
+    const expectedRaw = (req.query as { expected?: string }).expected;
+    const expected = expectedRaw === undefined ? undefined : ContentHash.safeParse(expectedRaw);
+    if (expected && !expected.success) {
+      return reply.code(400).send({ error: 'invalid_expected', message: 'expected must be the 64-hex content hash from the QR code' });
+    }
+    const sha256 = createHash('sha256').update(body).digest('hex');
+
+    if (expected?.success) {
+      // The file claims to be the document behind this QR code: compare to what we issued.
+      const row = await ledgerByContentHash(pool, expected.data);
+      if (!row) return reply.send({ verdict: 'unknown_document', sha256 });
+      if (row.entry_ok !== true) return reply.send({ verdict: 'record_integrity_failure', sha256, ...ledgerFacts(row) });
+      return reply.send(
+        row.sha256 === sha256
+          ? { verdict: 'authentic', sha256, ...ledgerFacts(row) }
+          : { verdict: 'modified', sha256, issuedSha256: row.sha256, message: 'this file differs from the document that was issued for this QR code' },
+      );
+    }
+    const row = await ledgerBySha256(pool, sha256);
+    if (!row) return reply.send({ verdict: 'not_recognised', sha256, message: 'no document with exactly this content was issued by this service' });
+    if (row.entry_ok !== true) return reply.send({ verdict: 'record_integrity_failure', sha256, ...ledgerFacts(row) });
+    return reply.send({ verdict: 'authentic', sha256, ...ledgerFacts(row) });
+  });
+
+  // Authenticated audit of the WHOLE hash chain (O(ledger)); run it on a schedule, not per request.
+  app.get('/v1/ledger/verify', async () => {
+    const a = await auditLedger(pool);
+    return { intact: a.firstBrokenSeq === null, firstBrokenSeq: a.firstBrokenSeq, entries: a.entries };
   });
 
   // ---- ops ----------------------------------------------------------------------------

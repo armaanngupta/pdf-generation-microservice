@@ -17,7 +17,12 @@ const storage = new LocalStorage(cfg.STORAGE_DIR, cfg.PUBLIC_BASE_URL, cfg.URL_S
 const renderer: Renderer =
   process.env['RENDERER'] === 'fake'
     ? new FakeRenderer()
-    : new PuppeteerRenderer(cfg.WORKER_CONCURRENCY, cfg.RENDER_TIMEOUT_MS, cfg.BROWSER_RECYCLE_AFTER);
+    : new PuppeteerRenderer({
+        concurrency: cfg.WORKER_CONCURRENCY,
+        timeoutMs: cfg.RENDER_TIMEOUT_MS,
+        recycleAfter: cfg.BROWSER_RECYCLE_AFTER,
+        verifyBaseUrl: cfg.VERIFY_BASE_URL ?? cfg.PUBLIC_BASE_URL,
+      });
 
 const notifier = new JobNotifier(cfg.DATABASE_URL, log);
 await notifier.start().catch((e: unknown) => log.warn('notifier_unavailable_polling_only', { error: String(e) }));

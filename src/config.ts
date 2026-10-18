@@ -5,6 +5,12 @@ const Env = z.object({
   /** Local dev/test storage root. Production uses S3 behind the same Storage interface. */
   STORAGE_DIR: z.string().default('./.data/storage'),
   PUBLIC_BASE_URL: z.string().url().default('http://localhost:3000'),
+  /**
+   * Host printed in every document's QR code and footer. Documents are kept ~8 years, so this
+   * host must keep resolving that long; it defaults to PUBLIC_BASE_URL but production should
+   * set a stable, dedicated name.
+   */
+  VERIFY_BASE_URL: z.string().url().optional(),
   URL_SIGNING_SECRET: z.string().min(16),
   /** Shared secret with the Django client library (the monolith owns identity). */
   SERVICE_TOKEN: z.string().min(16),

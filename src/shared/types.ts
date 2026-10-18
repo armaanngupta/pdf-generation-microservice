@@ -46,6 +46,9 @@ export interface InvoiceSnapshot {
   terms: string[];
   /** Provenance only. Must NOT feed the content hash (09 D.5). */
   capturedAt: string;
+  /** Render-time only (footer QR); never part of the document data or its hash. */
+  verifyUrl?: string;
+  qrDataUri?: string;
 }
 
 export interface PoLineItem {
@@ -80,4 +83,7 @@ export interface PurchaseOrderSnapshot {
   preparedBy: string;
   /** Provenance only. Must NOT feed the content hash (09 §D.5). */
   capturedAt: string;
+  /** Render-time only (footer QR); never part of the document data or its hash. */
+  verifyUrl?: string;
+  qrDataUri?: string;
 }

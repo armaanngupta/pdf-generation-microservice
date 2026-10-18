@@ -622,3 +622,124 @@ describe('purchase orders', () => {
     assert.deepEqual(types.map((t) => [t.template_version, t.n]), [['invoice-gst@0.1.0', 3], ['purchase-order@0.1.0', 3]]);
   });
 });
+
+describe('verification', () => {
+  const sha256 = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
+
+  /** Renders one document and returns what a recipient would hold: its bytes and QR content hash. */
+  async function issue(seed: number) {
+    const res = await post(app, '/v1/documents:render?wait=3000', singleBody(5, seed));
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const bytes = Buffer.from((await download(res.body['downloadUrl'])).raw);
+    const row = (await pool.query('SELECT content_hash, sha256 FROM pdf.documents WHERE id = $1', [res.body['documentId']])).rows[0];
+    return { bytes, contentHash: row.content_hash as string, sha: row.sha256 as string, documentId: res.body['documentId'] as string };
+  }
+  // No Authorization header anywhere below: a person scanning a printed QR has no token.
+  const verifyGet = (hash: string, accept?: string) =>
+    app.inject({ method: 'GET', url: `/v1/verify/${hash}`, headers: accept ? { accept } : {} });
+  const verifyPost = (bytes: Uint8Array, query = '', type = 'application/pdf') =>
+    app.inject({ method: 'POST', url: `/v1/verify${query}`, headers: { 'content-type': type }, payload: Buffer.from(bytes) });
+
+  it('answers a QR scan without a token, with ledger facts and no customer data', async () => {
+    await startWorker();
+    const d = await issue(1200);
+    const r = await verifyGet(d.contentHash);
+    assert.equal(r.statusCode, 200);
+    const j = r.json();
+    assert.equal(j.verdict, 'issued');
+    assert.equal(j.sha256, d.sha);
+    assert.equal(j.templateVersion, 'invoice-gst@0.1.0');
+    assert.equal(j.ledgerSeq, 1);
+    assert.deepEqual(Object.keys(j).sort(), ['issuedAt', 'ledgerSeq', 'rendererVersion', 'sha256', 'sizeBytes', 'templateVersion', 'verdict']);
+    assert.equal(j.sizeBytes, d.bytes.length);
+  });
+
+  it('serves a readable, script-free page to a phone browser', async () => {
+    await startWorker();
+    const d = await issue(1210);
+    const r = await verifyGet(d.contentHash, 'text/html,application/xhtml+xml');
+    assert.equal(r.statusCode, 200);
+    assert.match(String(r.headers['content-type']), /text\/html/);
+    assert.match(String(r.headers['content-security-policy']), /default-src 'none'/);
+    assert.match(r.body, /Issued by this service/);
+    assert.ok(!/<script/i.test(r.body));
+    const nf = await verifyGet('ab'.repeat(32), 'text/html');
+    assert.equal(nf.statusCode, 404);
+    assert.match(nf.body, /Not recognised/);
+  });
+
+  it('does not confirm anything it did not issue, and does not distinguish malformed codes', async () => {
+    for (const h of ['cd'.repeat(32), 'not-a-hash', 'AB'.repeat(32), '1'.repeat(63)]) {
+      const r = await verifyGet(h);
+      assert.equal(r.statusCode, 404, h);
+      assert.deepEqual(r.json(), { verdict: 'unknown' });
+    }
+  });
+
+  it('upload: the original bytes are authentic, with or without the QR hash', async () => {
+    await startWorker();
+    const d = await issue(1220);
+    const a = (await verifyPost(d.bytes)).json();
+    assert.equal(a.verdict, 'authentic');
+    assert.equal(a.sha256, d.sha);
+    const b = (await verifyPost(d.bytes, `?expected=${d.contentHash}`)).json();
+    assert.equal(b.verdict, 'authentic');
+    assert.equal(b.ledgerSeq, 1);
+  });
+
+  it('upload: ONE changed byte is detected, and the QR hash turns "unknown" into "modified"', async () => {
+    await startWorker();
+    const d = await issue(1230);
+    const tampered = Buffer.from(d.bytes);
+    const mid = tampered.length >> 1;
+    tampered.writeUInt8(tampered.readUInt8(mid) ^ 0x01, mid);
+    const without = (await verifyPost(tampered)).json();
+    assert.equal(without.verdict, 'not_recognised');
+    const withQr = (await verifyPost(tampered, `?expected=${d.contentHash}`)).json();
+    assert.equal(withQr.verdict, 'modified');
+    assert.equal(withQr.issuedSha256, d.sha);
+    assert.notEqual(withQr.sha256, d.sha);
+    // Appending bytes after %%EOF (a classic way to hide a change) is caught the same way.
+    const appended = Buffer.concat([d.bytes, Buffer.from('\n%hidden change\n')]);
+    assert.equal((await verifyPost(appended, `?expected=${d.contentHash}`)).json().verdict, 'modified');
+  });
+
+  it('upload: a QR code we never issued, bad input, and the wrong content type', async () => {
+    await startWorker();
+    const d = await issue(1240);
+    assert.equal((await verifyPost(d.bytes, `?expected=${'ef'.repeat(32)}`)).json().verdict, 'unknown_document');
+    assert.equal((await verifyPost(d.bytes, '?expected=nope')).statusCode, 400);
+    assert.equal((await verifyPost(Buffer.alloc(0))).statusCode, 400);
+    assert.equal((await verifyPost(d.bytes, '', 'image/png')).statusCode, 415);
+    assert.equal((await verifyPost(d.bytes, '', 'text/plain')).statusCode, 400, 'a parsed non-binary body gets the helpful 400');
+  });
+
+  it('upload: refuses a body over 32 MB', async () => {
+    const r = await verifyPost(Buffer.alloc(33 * 1024 * 1024, 1));
+    assert.equal(r.statusCode, 413);
+  });
+
+  it('a tampered ledger row is reported as a record integrity failure, never as authentic', async () => {
+    await startWorker();
+    const d = await issue(1250);
+    await pool.query('ALTER TABLE pdf.document_ledger DISABLE TRIGGER ALL');
+    await pool.query(`UPDATE pdf.document_ledger SET sha256 = $1 WHERE document_id = $2`, ['f'.repeat(64), d.documentId]);
+    await pool.query('ALTER TABLE pdf.document_ledger ENABLE TRIGGER ALL');
+    assert.equal((await verifyGet(d.contentHash)).json().verdict, 'record_integrity_failure');
+    assert.equal((await verifyPost(d.bytes, `?expected=${d.contentHash}`)).json().verdict, 'record_integrity_failure');
+  });
+
+  it('the full-chain audit needs a token, passes on an intact ledger, and names the first broken row', async () => {
+    await startWorker();
+    const docs = [await issue(1260), await issue(1261), await issue(1262)];
+    assert.equal((await app.inject({ method: 'GET', url: '/v1/ledger/verify' })).statusCode, 401);
+    const ok = (await get('/v1/ledger/verify', null)).json();
+    assert.deepEqual(ok, { intact: true, firstBrokenSeq: null, entries: 3 });
+
+    await pool.query('ALTER TABLE pdf.document_ledger DISABLE TRIGGER ALL');
+    await pool.query(`UPDATE pdf.document_ledger SET byte_size = byte_size + 1 WHERE document_id = $1`, [docs[1]!.documentId]);
+    await pool.query('ALTER TABLE pdf.document_ledger ENABLE TRIGGER ALL');
+    const bad = (await get('/v1/ledger/verify', null)).json();
+    assert.deepEqual(bad, { intact: false, firstBrokenSeq: 2, entries: 3 });
+  });
+});

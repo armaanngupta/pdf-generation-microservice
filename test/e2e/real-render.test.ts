@@ -18,6 +18,7 @@ import { buildApp } from '../../src/api/app.js';
 import { type Config, loadConfig } from '../../src/config.js';
 import { silentLogger } from '../../src/log.js';
 import { pinPdfDates } from '../../src/render/pdfdates.js';
+import { contentHash } from '../../src/shared/hash.js';
 import { BrowserPool, PuppeteerRenderer, installNetworkBlock } from '../../src/render/puppeteer-renderer.js';
 import { TransientRenderError } from '../../src/render/renderer.js';
 import { invoiceToEnvelope, purchaseOrderToEnvelope } from '../../src/shared/envelope.js';
@@ -26,10 +27,14 @@ import { LocalStorage } from '../../src/storage/storage.js';
 import { JobNotifier } from '../../src/worker/notifier.js';
 import { Worker } from '../../src/worker/worker.js';
 import { createTestDb } from '../integration/helpers.js';
+import { PNG } from 'pngjs';
+import { verifyUrl } from '../../src/verify/qr.js';
+import { decodeQr } from '../qr-decode.js';
 import { readZip } from '../zip-reader.js';
 
 const TOKEN = 'test-token-test-token';
 const CAPTURED = '2026-10-12T14:32:07+05:30'; // = 2026-10-12T09:02:07Z
+const VERIFY_BASE = 'https://verify.tranzact.example';
 let pool: pg.Pool;
 let cfg: Config;
 let storage: LocalStorage;
@@ -85,7 +90,7 @@ before(async () => {
     DATABASE_URL: db.url, URL_SIGNING_SECRET: 'url-signing-secret-1234', SERVICE_TOKEN: TOKEN,
     WORKER_CONCURRENCY: '2', POLL_INTERVAL_MS: '1000', EXCLUSIVE_ROWS: '1000', MAX_ROWS: '3000',
   });
-  renderer = new PuppeteerRenderer(2, 120_000, 200);
+  renderer = new PuppeteerRenderer({ concurrency: 2, timeoutMs: 120_000, verifyBaseUrl: VERIFY_BASE });
   notifier = new JobNotifier(db.url, silentLogger);
   await notifier.start();
   worker = new Worker({ pool, storage, renderer, cfg, log: silentLogger, notifier });
@@ -129,6 +134,44 @@ describe('real Chromium through the whole stack', () => {
     console.log(`METRIC purchase order 40 rows: ${r.ms.toFixed(0)} ms, ${pages} pages, ${bytes.length} bytes`);
   });
 
+  it('prints a QR that a scanner reads back to this document\'s verify URL, and that URL verifies it', async () => {
+    const r = await render(25, 11);
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    const row = (await pool.query('SELECT content_hash, sha256 FROM pdf.documents WHERE id = $1', [r.json['documentId']])).rows[0];
+
+    // The exact HTML the renderer prints, rasterised in print mode and read with an independent decoder.
+    const html = renderer.buildHtml({
+      documentType: 'tax_invoice', templateVersion: 'invoice-gst@0.1.0', strategy: 'single_pass',
+      contentHash: row.content_hash, capturedAt: new Date(CAPTURED), data: body(25, 11).document.data,
+    });
+    const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-gpu'] });
+    let shot: Uint8Array;
+    try {
+      const page = await browser.newPage();
+      await page.setViewport({ width: 794, height: 1123, deviceScaleFactor: 2 });
+      await page.emulateMediaType('print');
+      await page.setContent(html, { waitUntil: 'load' });
+      shot = await page.screenshot({ fullPage: true, type: 'png' });
+    } finally {
+      await browser.close();
+    }
+    const png = PNG.sync.read(Buffer.from(shot));
+    const decoded = decodeQr(new Uint8ClampedArray(png.data), png.width, png.height);
+    assert.equal(decoded, verifyUrl(VERIFY_BASE, row.content_hash), 'the QR in the footer must decode to the verify URL');
+
+    // Following the printed URL (path only: the test host differs) identifies the document...
+    const hit = await app.inject({ method: 'GET', url: new URL(decoded!).pathname });
+    assert.equal(hit.json().verdict, 'issued');
+    assert.equal(hit.json().sha256, row.sha256);
+    // ...and the PDF the customer actually received is authentic, while one changed byte is not.
+    const pdf = Buffer.from((await app.inject({ method: 'GET', url: pathOf(r.json['downloadUrl']) })).rawPayload);
+    const post = (b: Buffer) => app.inject({ method: 'POST', url: `/v1/verify?expected=${row.content_hash}`, headers: { 'content-type': 'application/pdf' }, payload: b });
+    assert.equal((await post(pdf)).json().verdict, 'authentic');
+    const bad = Buffer.from(pdf);
+    bad.writeUInt8(bad.readUInt8(bad.length >> 1) ^ 1, bad.length >> 1);
+    assert.equal((await post(bad)).json().verdict, 'modified');
+  });
+
   it('stamps the capture time, not the render time, into the PDF dates', async () => {
     const r = await render(5, 2);
     const bytes = (await app.inject({ method: 'GET', url: pathOf(r.json['downloadUrl']) })).rawPayload;
@@ -138,8 +181,9 @@ describe('real Chromium through the whole stack', () => {
   });
 
   it('is byte-reproducible once dates are pinned (raw output differs by render time)', async () => {
+    const data = body(25, 3).document.data;
     const req = { documentType: 'tax_invoice', templateVersion: 'invoice-gst@0.1.0', strategy: 'single_pass' as const,
-      capturedAt: new Date(CAPTURED), data: body(25, 3).document.data };
+      contentHash: contentHash({ templateVersion: 'invoice-gst@0.1.0', data }), capturedAt: new Date(CAPTURED), data };
     const a = await renderer.render(req);
     await sleep(1100); // cross a clock-second boundary
     const b = await renderer.render(req);
@@ -210,7 +254,7 @@ describe('real Chromium through the whole stack', () => {
     const t0 = performance.now();
     await assert.rejects(
       renderer.render({ documentType: 'tax_invoice', templateVersion: 'invoice-gst@0.1.0', strategy: 'single_pass',
-        capturedAt: new Date(CAPTURED), data: body(1500, 6).document.data }),
+        contentHash: 'cd'.repeat(32), capturedAt: new Date(CAPTURED), data: body(1500, 6).document.data }),
       (e: unknown) => e instanceof TransientRenderError && e.code === 'render_timeout',
     );
     assert.ok(performance.now() - t0 < 5000, 'must not wait for the full render');

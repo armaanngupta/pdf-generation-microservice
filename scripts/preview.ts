@@ -7,6 +7,8 @@ import { formatIst } from '../src/render/renderer.js';
 import { purchaseOrderToEnvelope, invoiceToEnvelope } from '../src/shared/envelope.js';
 import { makeInvoice, makePurchaseOrder } from '../src/shared/fixtures.js';
 import { checkData, lookupTemplate } from '../src/templates/registry.js';
+import { contentHash } from '../src/shared/hash.js';
+import { qrSvgDataUri, verifyUrl } from '../src/verify/qr.js';
 
 const [outDir = '.', kind = 'purchase_order', rowsArg = '12'] = process.argv.slice(2);
 const rows = Number(rowsArg);
@@ -19,7 +21,13 @@ const t = lookupTemplate(document.documentType, document.templateVersion);
 if (!t.ok) throw new Error(t.message);
 const c = checkData(t.def, document.data);
 if (!c.ok) throw new Error(c.message);
-const html = t.def.html(c.data, { templateVersion: document.templateVersion, capturedAt: formatIst(new Date('2026-10-12T09:02:07Z')) });
+const url = verifyUrl('https://verify.tranzact.example', contentHash(document));
+const html = t.def.html(c.data, {
+  templateVersion: document.templateVersion,
+  capturedAt: formatIst(new Date('2026-10-12T09:02:07Z')),
+  verifyUrl: url,
+  qrDataUri: qrSvgDataUri(url),
+});
 
 mkdirSync(outDir, { recursive: true });
 const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-gpu'] });

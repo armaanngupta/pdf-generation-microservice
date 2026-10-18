@@ -1,5 +1,6 @@
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import { checkData, lookupTemplate } from '../templates/registry.js';
+import { qrSvgDataUri, verifyUrl } from '../verify/qr.js';
 import {
   PermanentRenderError,
   type RenderOutput,
@@ -111,24 +112,45 @@ export class PuppeteerRenderer implements Renderer {
   blockedRequests = 0;
   private readonly pool: BrowserPool;
 
-  constructor(
-    concurrency: number,
-    public timeoutMs: number,
-    recycleAfter = 200,
-    launch?: () => Promise<Browser>,
-  ) {
-    this.pool = new BrowserPool(concurrency, recycleAfter, launch);
+  /** Mutable so tests can shorten it; production sets it once from config. */
+  timeoutMs: number;
+  private readonly verifyBaseUrl: string;
+
+  constructor(opts: {
+    concurrency: number;
+    timeoutMs: number;
+    /** Public base URL printed in every footer QR. Must stay valid for the documents' lifetime. */
+    verifyBaseUrl: string;
+    recycleAfter?: number;
+    launch?: () => Promise<Browser>;
+  }) {
+    this.timeoutMs = opts.timeoutMs;
+    this.verifyBaseUrl = opts.verifyBaseUrl;
+    this.pool = new BrowserPool(opts.concurrency, opts.recycleAfter ?? 200, opts.launch);
   }
 
-  async render(req: RenderRequest): Promise<RenderOutput> {
+  /**
+   * The exact HTML that render() prints. Public so tests can inspect (and screenshot) what the
+   * PDF is made from instead of re-implementing it. Throws PermanentRenderError on bad input.
+   */
+  buildHtml(req: RenderRequest): string {
     const t = lookupTemplate(req.documentType, req.templateVersion);
     if (!t.ok) throw new PermanentRenderError(t.code, t.message);
     const checked = checkData(t.def, req.data);
     if (!checked.ok) throw new PermanentRenderError('invalid_document', checked.message);
-    const html = t.def.html(checked.data, {
+    // The QR points at the CONTENT hash, which exists before rendering and cannot change the
+    // bytes it is embedded in (a hash of the PDF could not be printed inside the PDF).
+    const url = verifyUrl(this.verifyBaseUrl, req.contentHash);
+    return t.def.html(checked.data, {
       templateVersion: req.templateVersion,
       capturedAt: formatIst(req.capturedAt),
+      verifyUrl: url,
+      qrDataUri: qrSvgDataUri(url),
     });
+  }
+
+  async render(req: RenderRequest): Promise<RenderOutput> {
+    const html = this.buildHtml(req);
 
     return this.pool.run(async (browser, kill) => {
       const page = await browser.newPage();

@@ -7,6 +7,10 @@ export interface RenderContext {
   templateVersion: string;
   /** Already formatted for the footer ("12-Oct-2026 14:32:07 IST"). */
   capturedAt: string;
+  /** Footer verification link and its QR (an inline SVG data URI). Optional: previews and the
+   *  benchmark harness render without them and the template simply omits the block. */
+  verifyUrl?: string;
+  qrDataUri?: string;
 }
 
 export interface TemplateDef {
@@ -32,6 +36,7 @@ const TEMPLATES: readonly TemplateDef[] = [
         documentType: 'tax_invoice',
         templateVersion: ctx.templateVersion,
         capturedAt: ctx.capturedAt,
+        ...(ctx.verifyUrl && ctx.qrDataUri ? { verifyUrl: ctx.verifyUrl, qrDataUri: ctx.qrDataUri } : {}),
       }),
   },
   {
@@ -44,6 +49,7 @@ const TEMPLATES: readonly TemplateDef[] = [
         documentType: 'purchase_order',
         templateVersion: ctx.templateVersion,
         capturedAt: ctx.capturedAt,
+        ...(ctx.verifyUrl && ctx.qrDataUri ? { verifyUrl: ctx.verifyUrl, qrDataUri: ctx.qrDataUri } : {}),
       }),
   },
 ];

@@ -430,3 +430,39 @@ export async function getBundle(
   );
   return { state: row.bundle_state, error: row.bundle_error, builtAt: row.bundle_built_at, parts: parts.rows };
 }
+
+// ---- Verification (public lookups against the tamper-evidence ledger) ---------------
+
+export interface LedgerView {
+  seq: string;
+  document_id: string;
+  sha256: string;
+  byte_size: string;
+  generated_at: Date;
+  template_version: string;
+  renderer_version: string;
+  content_hash: string;
+  /** Row hash recomputes and links to the previous row. NULL only if the row vanished mid-query. */
+  entry_ok: boolean | null;
+}
+
+const LEDGER_SELECT = `SELECT l.seq, l.document_id, l.sha256, l.byte_size, l.generated_at, l.template_version,
+       l.renderer_version, l.content_hash, pdf.verify_ledger_entry(l.document_id) AS entry_ok
+  FROM pdf.document_ledger l`;
+
+export async function ledgerByContentHash(db: Db, contentHash: string): Promise<LedgerView | null> {
+  return (await db.query<LedgerView>(`${LEDGER_SELECT} WHERE l.content_hash = $1`, [contentHash])).rows[0] ?? null;
+}
+
+export async function ledgerBySha256(db: Db, sha256: string): Promise<LedgerView | null> {
+  return (await db.query<LedgerView>(`${LEDGER_SELECT} WHERE l.sha256 = $1 ORDER BY l.seq LIMIT 1`, [sha256])).rows[0] ?? null;
+}
+
+/** Full-chain audit: the first broken seq, or null if the whole chain verifies. O(ledger size). */
+export async function auditLedger(db: Db): Promise<{ firstBrokenSeq: number | null; entries: number }> {
+  const r = await db.query<{ broken: string | null; n: string }>(
+    'SELECT pdf.verify_ledger() AS broken, (SELECT count(*) FROM pdf.document_ledger) AS n',
+  );
+  const row = r.rows[0];
+  return { firstBrokenSeq: row?.broken != null ? Number(row.broken) : null, entries: Number(row?.n ?? 0) };
+}

@@ -28,7 +28,9 @@
   .terms .box { font-size: 8pt; }
   ol { margin: 0; padding-left: 4mm; }
   .sign { margin-top: 8mm; text-align: right; font-size: 8pt; }
-  .asof { margin-top: 4mm; font-size: 7.5pt; color: #444; text-align: right; }
+  .verify { display: flex; gap: 3mm; align-items: center; justify-content: flex-end; margin-top: 4mm; break-inside: avoid; font-size: 7.5pt; color: #444; text-align: left; }
+  .qr { width: 22mm; height: 22mm; }
+  .url { word-break: break-all; }
 </style>
 </head>
 <body>
@@ -108,6 +110,12 @@
 </div>
 
 <div class="sign">Prepared by: {{preparedBy}}</div>
-<div class="asof">Data as of {{capturedAt}}</div>
+<div class="verify">
+  {{#if qrDataUri}}<img class="qr" src="{{qrDataUri}}" alt="Verification QR code">{{/if}}
+  <div class="verify-text">
+    {{#if verifyUrl}}<b>Verify this document</b><br>Scan the code or open<br><span class="url">{{verifyUrl}}</span><br>{{/if}}
+    Data as of {{capturedAt}}
+  </div>
+</div>
 </body>
 </html>
