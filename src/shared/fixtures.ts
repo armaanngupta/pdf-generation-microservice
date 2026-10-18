@@ -82,7 +82,7 @@ export function amountInWords(paise: number): string {
   if (lakh) parts.push(`${below100(lakh)} Lakh`);
   if (thousand) parts.push(`${below100(thousand)} Thousand`);
   if (rest) parts.push(below1000(rest));
-  let out = `${parts.join(' ')} Rupees`;
+  let out = `${parts.join(' ') || 'Zero'} Rupees`; // 15 paise -> "Zero Rupees and Fifteen Paise Only"
   if (ps) out += ` and ${below100(ps)} Paise`;
   return `${out} Only`;
 }

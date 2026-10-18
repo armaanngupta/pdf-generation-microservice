@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { bytesSha256, canonicalJson, contentHash } from './hash.js';
 import { BulkRenderRequest, SingleRenderRequest } from './schemas.js';
 import { afterFailure, canTransition, isTerminal, strategyForAttempt, summarizeRequest } from './state.js';
-import { makeInvoice } from './fixtures.js';
+import { amountInWords, makeInvoice } from './fixtures.js';
 
 const prov = { capturedAt: '2026-10-12T14:32:07+05:30' };
 const env = (docId: string) => ({
@@ -107,5 +107,15 @@ describe('job state machine', () => {
     assert.equal(summarizeRequest(c(0, 0, 97, 3)), 'partial');
     assert.equal(summarizeRequest(c(0, 0, 0, 5)), 'failed');
     assert.throws(() => summarizeRequest(c(0, 0, 0, 0)));
+  });
+});
+
+describe('amountInWords', () => {
+  it('uses Indian numbering and handles amounts below one rupee', () => {
+    assert.equal(amountInWords(0), 'Zero Rupees Only');
+    assert.equal(amountInWords(15), 'Zero Rupees and Fifteen Paise Only');
+    assert.equal(amountInWords(10_000_000), 'One Lakh Rupees Only');
+    assert.equal(amountInWords(2_789_335_800), 'Two Crore Seventy Eight Lakh Ninety Three Thousand Three Hundred Fifty Eight Rupees Only');
+    assert.equal(amountInWords(12_345), 'One Hundred Twenty Three Rupees and Forty Five Paise Only');
   });
 });
