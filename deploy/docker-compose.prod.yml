@@ -1,0 +1,96 @@
+# Public demo stack for ONE Linux VM (>= 2 vCPU, 4 GB RAM). Run from the repo root:
+#   docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml up -d --build
+# Differences from the dev docker-compose.yml: secrets come from deploy/.env, Postgres/API/ERP are
+# not published to the host, and Caddy is the only thing listening (80/443).
+x-app: &app
+  build:
+    context: ..
+  image: tranzact-pdf
+  restart: unless-stopped
+  environment: &env
+    DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/pdf
+    STORAGE_DIR: /data
+    PUBLIC_BASE_URL: https://${SITE_HOST}
+    URL_SIGNING_SECRET: ${URL_SIGNING_SECRET}
+    SERVICE_TOKEN: ${SERVICE_TOKEN}
+  volumes:
+    - pdfdata:/data
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_HOST: ${SITE_HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+      - erp
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: pdf
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d pdf"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  api:
+    <<: *app
+    command: ["npx", "tsx", "src/api/main.ts"]
+    environment:
+      <<: *env
+      HOST: 0.0.0.0
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  worker:
+    <<: *app
+    command: ["npx", "tsx", "src/worker/main.ts"]
+    cpus: "2"
+    mem_limit: 3g
+    shm_size: 256m
+
+  erp:
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile
+    image: tranzact-erp-demo
+    restart: unless-stopped
+    environment:
+      ERP_DB_HOST: postgres
+      ERP_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      PDF_SERVICE_URL: http://api:3000
+      PDF_SERVICE_PUBLIC_URL: https://${SITE_HOST}
+      PDF_SERVICE_TOKEN: ${SERVICE_TOKEN}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
+      DJANGO_DEBUG: "0"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  pdfdata:
+  caddy_data:
+  caddy_config:
