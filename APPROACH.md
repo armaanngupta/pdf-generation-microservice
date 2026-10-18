@@ -185,12 +185,12 @@ CPU — not cost — is the binding constraint on this design. Full breakdown in
 
 ## 4. Design Decisions
 
-![Architecture: components, communication, storage, queue and cache layers](architecture-diagram.png)
+![Architecture: components, communication, storage, queue and cache layers](assets/architecture-diagram.png)
 
 *Components and how they communicate. S3, Glacier and Redis are the designed
 production layers; the built system uses local disk behind the same storage
 interface and no Redis (§6, "Not built").* Data flow for the two request types:
-[single document](single-doc-flow.png) and [bulk request](bulk-req-flow.png).
+[single document](assets/single-doc-flow.png) and [bulk request](assets/bulk-req-flow.png).
 
 
 ### Decision 1: Snapshot-at-enqueue, render-from-snapshot
