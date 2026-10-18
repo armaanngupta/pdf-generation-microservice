@@ -15,6 +15,7 @@
     "test:integration": "tsx --test \"test/integration/*.test.ts\""
   },
   "dependencies": {
+    "fastify": "5.2.1",
     "handlebars": "4.7.8",
     "pdf-lib": "1.17.1",
     "pg": "8.13.1",

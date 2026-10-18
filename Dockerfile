@@ -20,5 +20,8 @@ RUN npm ci
 COPY tsconfig.json ./
 COPY src ./src
 COPY bench ./bench
+COPY db ./db
+COPY test ./test
+COPY scripts ./scripts
 
 CMD ["npx", "tsx", "bench/run.ts", "--help"]

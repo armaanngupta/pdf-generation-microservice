@@ -3,23 +3,21 @@
 //   docker run -d --rm --name pdf-test-pg -e POSTGRES_PASSWORD=test -p 54329:5432 postgres:16-alpine
 //   npm run test:integration
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import pg from 'pg';
 import { loadQueries } from '../../src/db/queries.js';
+import { createTestDb } from './helpers.js';
 
-const url = process.env['PDF_TEST_DATABASE_URL'] ?? 'postgres://postgres:test@localhost:54329/postgres';
 const q = loadQueries();
-const migration = readFileSync(new URL('../../db/migrations/001_init.sql', import.meta.url), 'utf8');
 const sha = (c: string): string => c.repeat(64).slice(0, 64);
 
 let pool: pg.Pool;
 
 async function newRequest(total = 1, kind: 'single' | 'bulk' = 'single'): Promise<string> {
   const r = await pool.query<{ id: string }>(
-    `INSERT INTO pdf.requests (customer_id, kind, idempotency_key, snapshot_s3_key, captured_at, total_documents)
-     VALUES ('c1', $1, gen_random_uuid()::text, 's3://snap', now(), $2) RETURNING id`,
+    `INSERT INTO pdf.requests (customer_id, kind, idempotency_key, payload_hash, snapshot_s3_key, captured_at, total_documents)
+     VALUES ('c1', $1, gen_random_uuid()::text, 'h', 's3://snap', now(), $2) RETURNING id`,
     [kind, total],
   );
   return r.rows[0]!.id;
@@ -52,9 +50,7 @@ const claim = async (worker: string, lease = 30): Promise<pg.QueryResultRow | un
   (await pool.query(q['claim_next']!, [worker, lease])).rows[0];
 
 before(async () => {
-  pool = new pg.Pool({ connectionString: url, max: 12 });
-  await pool.query('DROP SCHEMA IF EXISTS pdf CASCADE');
-  await pool.query(migration);
+  ({ pool } = await createTestDb('db'));
 });
 beforeEach(async () => {
   await pool.query('TRUNCATE pdf.requests CASCADE'); // cascades to jobs
