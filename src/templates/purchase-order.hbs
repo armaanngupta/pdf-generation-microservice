@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Purchase Order {{poNo}}</title>
+<style>
+  @page { size: A4; margin: 12mm 10mm 16mm 10mm; }
+  * { box-sizing: border-box; }
+  body { font-family: 'Noto Sans', 'Liberation Sans', Arial, sans-serif; font-size: 8.5pt; color: #111; margin: 0; }
+  h1 { font-size: 14pt; margin: 0 0 2mm; text-align: center; letter-spacing: 1px; }
+  .parties { display: flex; gap: 3mm; margin-bottom: 3mm; }
+  .box { flex: 1; border: 0.3mm solid #444; padding: 2mm; }
+  .box h2 { font-size: 8pt; margin: 0 0 1mm; text-transform: uppercase; color: #555; }
+  .meta { width: 100%; border-collapse: collapse; margin-bottom: 3mm; }
+  .meta td { border: 0.3mm solid #444; padding: 1mm 2mm; }
+  table.items { width: 100%; border-collapse: collapse; }
+  table.items th, table.items td { border: 0.3mm solid #444; padding: 1mm 1.2mm; vertical-align: top; }
+  table.items thead { display: table-header-group; }
+  table.items th { background: #e8e8e8; font-size: 7.5pt; white-space: nowrap; }
+  table.items tr { break-inside: avoid; }
+  .r { text-align: right; }
+  .c { text-align: center; }
+  .totals { margin-top: 3mm; width: 55%; margin-left: auto; border-collapse: collapse; }
+  .totals td { border: 0.3mm solid #444; padding: 1mm 2mm; }
+  .grand td { font-weight: bold; background: #f0f0f0; }
+  .words { margin: 3mm 0; font-style: italic; }
+  .terms { margin-top: 3mm; break-inside: avoid; }
+  .terms .box { font-size: 8pt; }
+  ol { margin: 0; padding-left: 4mm; }
+  .sign { margin-top: 8mm; text-align: right; font-size: 8pt; }
+  .asof { margin-top: 4mm; font-size: 7.5pt; color: #444; text-align: right; }
+</style>
+</head>
+<body>
+<h1>PURCHASE ORDER</h1>
+
+<table class="meta">
+  <tr>
+    <td><b>PO No:</b> {{poNo}}</td>
+    <td><b>Date:</b> {{poDate}}</td>
+    <td><b>Expected delivery:</b> {{expectedDelivery}}</td>
+  </tr>
+</table>
+
+<div class="parties">
+  <div class="box">
+    <h2>Buyer</h2>
+    <b>{{buyer.name}}</b><br>
+    {{#each buyer.addressLines}}{{this}}<br>{{/each}}
+    GSTIN: {{buyer.gstin}}<br>
+    State: {{buyer.state}} ({{buyer.stateCode}})
+  </div>
+  <div class="box">
+    <h2>Vendor</h2>
+    <b>{{vendor.name}}</b><br>
+    {{#each vendor.addressLines}}{{this}}<br>{{/each}}
+    GSTIN: {{vendor.gstin}}<br>
+    State: {{vendor.state}} ({{vendor.stateCode}})
+  </div>
+  <div class="box">
+    <h2>Ship to</h2>
+    {{#each shipToLines}}{{this}}<br>{{/each}}
+  </div>
+</div>
+
+<table class="items">
+  <thead>
+    <tr>
+      <th>Sl</th><th>Description</th><th>HSN/SAC</th><th>Qty</th><th>Unit</th>
+      <th>Rate (₹)</th><th>Disc %</th><th>Taxable (₹)</th><th>GST %</th><th>GST (₹)</th><th>Total (₹)</th>
+    </tr>
+  </thead>
+  <tbody>
+  {{#each items}}
+    <tr>
+      <td class="c">{{slNo}}</td>
+      <td>{{description}}</td>
+      <td class="c">{{hsn}}</td>
+      <td class="r">{{qty}}</td>
+      <td class="c">{{unit}}</td>
+      <td class="r">{{inr ratePaise}}</td>
+      <td class="r">{{discountPct}}</td>
+      <td class="r">{{inr taxablePaise}}</td>
+      <td class="r">{{gstRatePct}}</td>
+      <td class="r">{{inr gstPaise}}</td>
+      <td class="r">{{inr totalPaise}}</td>
+    </tr>
+  {{/each}}
+  </tbody>
+</table>
+
+<table class="totals">
+  <tr><td>Taxable value</td><td class="r">₹ {{inr totals.taxablePaise}}</td></tr>
+  <tr><td>GST</td><td class="r">₹ {{inr totals.gstPaise}}</td></tr>
+  <tr><td>Round off</td><td class="r">₹ {{inr totals.roundOffPaise}}</td></tr>
+  <tr class="grand"><td>Order total</td><td class="r">₹ {{inr totals.grandTotalPaise}}</td></tr>
+</table>
+
+<p class="words"><b>Amount in words:</b> {{amountInWords}}</p>
+
+<div class="terms">
+  <div class="box">
+    <h2>Terms</h2>
+    <b>Payment:</b> {{paymentTerms}}<br>
+    <b>Delivery:</b> {{deliveryTerms}}
+    {{#if notes.length}}<ol>{{#each notes}}<li>{{this}}</li>{{/each}}</ol>{{/if}}
+  </div>
+</div>
+
+<div class="sign">Prepared by: {{preparedBy}}</div>
+<div class="asof">Data as of {{capturedAt}}</div>
+</body>
+</html>

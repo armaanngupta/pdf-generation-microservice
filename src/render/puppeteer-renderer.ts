@@ -1,6 +1,5 @@
 import puppeteer, { type Browser, type Page } from 'puppeteer';
-import { renderInvoiceHtml } from '../templates/index.js';
-import { InvoiceData, SUPPORTED_INVOICE_TEMPLATES } from '../templates/invoice-schema.js';
+import { checkData, lookupTemplate } from '../templates/registry.js';
 import {
   PermanentRenderError,
   type RenderOutput,
@@ -122,20 +121,11 @@ export class PuppeteerRenderer implements Renderer {
   }
 
   async render(req: RenderRequest): Promise<RenderOutput> {
-    if (req.documentType !== 'tax_invoice') {
-      throw new PermanentRenderError('unsupported_document_type', `no template for ${req.documentType}`);
-    }
-    if (!(SUPPORTED_INVOICE_TEMPLATES as readonly string[]).includes(req.templateVersion)) {
-      throw new PermanentRenderError('unsupported_template_version', `unknown template ${req.templateVersion}`);
-    }
-    const parsed = InvoiceData.safeParse(req.data);
-    if (!parsed.success) {
-      const i = parsed.error.issues[0];
-      throw new PermanentRenderError('invalid_document', `invalid invoice data at ${i?.path.join('.') ?? '?'}: ${i?.message ?? ''}`);
-    }
-    const html = renderInvoiceHtml({
-      ...parsed.data,
-      documentType: 'tax_invoice',
+    const t = lookupTemplate(req.documentType, req.templateVersion);
+    if (!t.ok) throw new PermanentRenderError(t.code, t.message);
+    const checked = checkData(t.def, req.data);
+    if (!checked.ok) throw new PermanentRenderError('invalid_document', checked.message);
+    const html = t.def.html(checked.data, {
       templateVersion: req.templateVersion,
       capturedAt: formatIst(req.capturedAt),
     });

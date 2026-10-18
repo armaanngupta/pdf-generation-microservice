@@ -14,9 +14,9 @@ import { type Config, loadConfig } from '../../src/config.js';
 import { jsonLogger, silentLogger } from '../../src/log.js';
 import { FakeRenderer } from '../../src/render/fake-renderer.js';
 import { PermanentRenderError, TransientRenderError } from '../../src/render/renderer.js';
-import { invoiceToEnvelope } from '../../src/shared/envelope.js';
+import { invoiceToEnvelope, purchaseOrderToEnvelope } from '../../src/shared/envelope.js';
 import { claimBundle } from '../../src/db/repo.js';
-import { makeInvoice } from '../../src/shared/fixtures.js';
+import { makeInvoice, makePurchaseOrder } from '../../src/shared/fixtures.js';
 import { LocalStorage } from '../../src/storage/storage.js';
 import { JobNotifier } from '../../src/worker/notifier.js';
 import { Worker } from '../../src/worker/worker.js';
@@ -153,9 +153,17 @@ describe('validation', () => {
     assert.equal(inv.body['error'], 'invalid_document');
 
     const po = singleBody(5, 4);
+    // Invoice data labelled as a purchase order but still carrying the invoice template version:
     const res = await post(app, '/v1/documents:render?wait=0', { ...po, document: { ...po.document, documentType: 'purchase_order' } });
     assert.equal(res.status, 422);
-    assert.equal(res.body['error'], 'unsupported_document_type');
+    assert.equal(res.body['error'], 'unsupported_template_version');
+    // ...and with a PO template version the invoice data no longer fits, naming the field:
+    const res2 = await post(app, '/v1/documents:render?wait=0', {
+      ...po, document: { ...po.document, documentType: 'purchase_order', templateVersion: 'purchase-order@0.1.0' },
+    });
+    assert.equal(res2.status, 422);
+    assert.equal(res2.body['error'], 'invalid_document');
+    assert.match(res2.body['message'], /purchase_order data at poNo/);
 
     const tpl = await post(app, '/v1/documents:render?wait=0', { ...po, document: { ...po.document, templateVersion: 'invoice-gst@9.9.9' } });
     assert.equal(tpl.body['error'], 'unsupported_template_version');
@@ -551,5 +559,66 @@ describe('bundles', () => {
     const rid = (await pool.query('SELECT id FROM pdf.requests')).rows[0].id as string;
     assert.equal(res.status, 200);
     assert.equal((await get(`/v1/jobs/${rid}`)).json()['bundle'], undefined);
+  });
+});
+
+describe('purchase orders', () => {
+  const poBody = (rows: number, seed: number, customerId = 'cust-1') => ({
+    customerId,
+    provenance: { capturedAt: '2026-10-12T14:32:07+05:30' },
+    document: purchaseOrderToEnvelope(makePurchaseOrder(rows, seed)).document,
+  });
+  const prov = { capturedAt: '2026-10-12T14:32:07+05:30' };
+
+  it('renders a purchase order and serves it like any other document', async () => {
+    await startWorker();
+    const res = await post(app, '/v1/documents:render?wait=3000', poBody(5, 1000));
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const f = await download(res.body['downloadUrl']);
+    assert.equal(Buffer.from(f.raw).subarray(0, 5).toString(), '%PDF-');
+    const row = (await pool.query('SELECT template_version FROM pdf.documents')).rows[0];
+    assert.equal(row.template_version, 'purchase-order@0.1.0');
+    assert.equal((await pool.query('SELECT pdf.verify_ledger() v')).rows[0].v, null);
+  });
+
+  it('dedupes an identical purchase order, and never mixes it up with an invoice', async () => {
+    const { renderer } = await startWorker();
+    const a = await post(app, '/v1/documents:render?wait=3000', poBody(5, 1010));
+    const b = await post(app, '/v1/documents:render?wait=3000', poBody(5, 1010));
+    const inv = await post(app, '/v1/documents:render?wait=3000', singleBody(5, 1010));
+    assert.equal(a.body['documentId'], b.body['documentId']);
+    assert.notEqual(a.body['documentId'], inv.body['documentId']);
+    assert.equal(renderer.rendered, 2, 'one PO render + one invoice render');
+  });
+
+  it('rejects an invalid purchase order naming the field, and enforces the row cap and exclusivity', async () => {
+    const bad = poBody(5, 1020);
+    (bad.document.data as any).items[2].qty = 'many';
+    const r1 = await post(app, '/v1/documents:render?wait=0', bad);
+    assert.equal(r1.status, 422);
+    assert.equal(r1.body['error'], 'invalid_document');
+    assert.match(r1.body['message'], /items\.2\.qty/);
+
+    const big = await post(app, '/v1/documents:render?wait=0', poBody(25, 1021));
+    assert.equal(big.body['error'], 'document_too_large');
+
+    await post(app, '/v1/documents:render?wait=0', poBody(9, 1022)); // EXCLUSIVE_ROWS=8
+    assert.equal((await pool.query('SELECT exclusive FROM pdf.jobs WHERE complexity_score = 9')).rows[0].exclusive, true);
+  });
+
+  it('a bulk may mix invoices and purchase orders; the bundle holds all of them', async () => {
+    await startWorker();
+    const documents = [
+      ...Array.from({ length: 3 }, (_, i) => mk(5, 1100 + i, `inv-${i}`).document),
+      ...Array.from({ length: 3 }, (_, i) => purchaseOrderToEnvelope(makePurchaseOrder(5, 1100 + i), `po-${i}`).document),
+    ];
+    const res = await post(app, '/v1/jobs', { customerId: 'cust-1', provenance: prov, documents });
+    const rid = res.body['requestId'];
+    const j = await pollJob(rid, (x) => x['bundle']?.state === 'ready');
+    assert.equal(j['status'], 'done');
+    const entries = await readZip(Buffer.from((await download(j['bundle'].parts[0].downloadUrl)).raw));
+    assert.deepEqual(entries.map((e) => e.name), ['001_inv-0.pdf', '002_inv-1.pdf', '003_inv-2.pdf', '004_po-0.pdf', '005_po-1.pdf', '006_po-2.pdf']);
+    const types = (await pool.query('SELECT template_version, count(*)::int n FROM pdf.documents GROUP BY 1 ORDER BY 1')).rows;
+    assert.deepEqual(types.map((t) => [t.template_version, t.n]), [['invoice-gst@0.1.0', 3], ['purchase-order@0.1.0', 3]]);
   });
 });

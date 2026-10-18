@@ -1,4 +1,4 @@
-import type { InvoiceSnapshot, LineItem, Party } from './types.js';
+import type { InvoiceSnapshot, LineItem, Party, PoLineItem, PurchaseOrderSnapshot } from './types.js';
 
 // Deterministic PRNG so every benchmark run renders identical documents.
 function mulberry32(seed: number): () => number {
@@ -153,6 +153,56 @@ export function makeInvoice(rowCount: number, seed = 1): InvoiceSnapshot {
       'This is a computer generated invoice.',
     ],
     // Fixed so repeated renders are comparable (the determinism check needs this).
+    capturedAt: '2026-10-12T14:32:07+05:30',
+  };
+}
+
+export function makePurchaseOrder(rowCount: number, seed = 1): PurchaseOrderSnapshot {
+  const rand = mulberry32(seed * 31 + rowCount * 104729);
+  const items: PoLineItem[] = [];
+  let taxable = 0;
+  let gst = 0;
+  for (let i = 1; i <= rowCount; i++) {
+    const qty = 1 + Math.floor(rand() * 500);
+    const ratePaise = 3_000 + Math.floor(rand() * 1_500_000);
+    const discountPct = pick(rand, [0, 0, 2, 5, 8] as const);
+    const taxablePaise = Math.round((qty * ratePaise * (100 - discountPct)) / 100);
+    const gstRatePct = pick(rand, RATES_PCT);
+    const gstPaise = Math.round((taxablePaise * gstRatePct) / 100);
+    items.push({
+      slNo: i,
+      description: pick(rand, PRODUCTS),
+      hsn: String(7300 + Math.floor(rand() * 1000)).padStart(4, '0') + '90',
+      qty,
+      unit: pick(rand, UNITS),
+      ratePaise,
+      discountPct,
+      taxablePaise,
+      gstRatePct,
+      gstPaise,
+      totalPaise: taxablePaise + gstPaise,
+    });
+    taxable += taxablePaise;
+    gst += gstPaise;
+  }
+  const gross = taxable + gst;
+  const grand = Math.round(gross / 100) * 100;
+  return {
+    documentType: 'purchase_order',
+    templateVersion: 'purchase-order@0.1.0',
+    poNo: `PO/2026-27/${String(20_000 + rowCount).padStart(6, '0')}`,
+    poDate: '2026-10-12',
+    expectedDelivery: '2026-10-30',
+    buyer: BUYER,
+    vendor: SELLER,
+    shipToLines: ['Gat No. 118, Chakan Industrial Area', 'Pune, Maharashtra 410501', 'Attn: Stores'],
+    items,
+    totals: { taxablePaise: taxable, gstPaise: gst, roundOffPaise: grand - gross, grandTotalPaise: grand },
+    amountInWords: amountInWords(grand),
+    paymentTerms: '30 days from receipt of goods and a correct tax invoice',
+    deliveryTerms: 'Delivery at buyer premises; transit insurance in the vendor scope',
+    notes: ['Quote the PO number on every invoice and challan.', 'Material to be supplied with test certificates.'],
+    preparedBy: 'Purchase Dept.',
     capturedAt: '2026-10-12T14:32:07+05:30',
   };
 }

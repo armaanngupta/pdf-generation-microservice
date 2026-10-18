@@ -14,7 +14,7 @@ import { canonicalJson, contentHash } from '../shared/hash.js';
 import { rowCount } from '../shared/envelope.js';
 import type { DocumentEnvelope, Provenance } from '../shared/schemas.js';
 import { type Storage, manifestKey, snapshotKey } from '../storage/storage.js';
-import { InvoiceData, SUPPORTED_INVOICE_TEMPLATES } from '../templates/invoice-schema.js';
+import { checkData, lookupTemplate } from '../templates/registry.js';
 
 export interface SubmitDeps {
   pool: pg.Pool;
@@ -51,18 +51,8 @@ async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<v
 /** Cheap structural checks that do not need the database. */
 export function validateDocuments(documents: DocumentEnvelope[], cfg: Config): SubmitOutcome | null {
   for (const d of documents) {
-    if (d.documentType !== 'tax_invoice') {
-      return {
-        kind: 'rejected', status: 422, code: 'unsupported_document_type', docId: d.docId,
-        message: `document type ${d.documentType} has no template in this build`,
-      };
-    }
-    if (!(SUPPORTED_INVOICE_TEMPLATES as readonly string[]).includes(d.templateVersion)) {
-      return {
-        kind: 'rejected', status: 422, code: 'unsupported_template_version', docId: d.docId,
-        message: `template ${d.templateVersion} is not available (supported: ${SUPPORTED_INVOICE_TEMPLATES.join(', ')})`,
-      };
-    }
+    const t = lookupTemplate(d.documentType, d.templateVersion);
+    if (!t.ok) return { kind: 'rejected', status: 422, code: t.code, docId: d.docId, message: t.message };
     const rows = rowCount(d);
     if (rows > cfg.MAX_ROWS) {
       return {
@@ -70,14 +60,8 @@ export function validateDocuments(documents: DocumentEnvelope[], cfg: Config): S
         message: `document has ${rows} line items; the limit is ${cfg.MAX_ROWS}. Split it into several documents`,
       };
     }
-    const parsed = InvoiceData.safeParse(d.data);
-    if (!parsed.success) {
-      const first = parsed.error.issues[0];
-      return {
-        kind: 'rejected', status: 422, code: 'invalid_document', docId: d.docId,
-        message: `invalid invoice data at ${first ? first.path.join('.') : '?'}: ${first?.message ?? 'unknown'}`,
-      };
-    }
+    const c = checkData(t.def, d.data);
+    if (!c.ok) return { kind: 'rejected', status: 422, code: 'invalid_document', docId: d.docId, message: c.message };
   }
   return null;
 }

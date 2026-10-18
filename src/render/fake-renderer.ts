@@ -28,7 +28,8 @@ export class FakeRenderer implements Renderer {
     const page = doc.addPage();
     const items = req.data['items'];
     const rows = Array.isArray(items) ? items.length : 0;
-    page.drawText(`${req.templateVersion} invoice ${String(req.data['invoiceNo'])} rows=${rows}`, { x: 40, y: 780, size: 12, font });
+    const number = String(req.data['invoiceNo'] ?? req.data['poNo']);
+    page.drawText(`${req.templateVersion} ${req.documentType} ${number} rows=${rows}`, { x: 40, y: 780, size: 12, font });
     return { pdf: await doc.save(), rendererVersion: 'fake-renderer/1' };
   }
 

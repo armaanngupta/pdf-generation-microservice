@@ -20,8 +20,8 @@ import { silentLogger } from '../../src/log.js';
 import { pinPdfDates } from '../../src/render/pdfdates.js';
 import { BrowserPool, PuppeteerRenderer, installNetworkBlock } from '../../src/render/puppeteer-renderer.js';
 import { TransientRenderError } from '../../src/render/renderer.js';
-import { invoiceToEnvelope } from '../../src/shared/envelope.js';
-import { makeInvoice } from '../../src/shared/fixtures.js';
+import { invoiceToEnvelope, purchaseOrderToEnvelope } from '../../src/shared/envelope.js';
+import { makeInvoice, makePurchaseOrder } from '../../src/shared/fixtures.js';
 import { LocalStorage } from '../../src/storage/storage.js';
 import { JobNotifier } from '../../src/worker/notifier.js';
 import { Worker } from '../../src/worker/worker.js';
@@ -44,12 +44,12 @@ const body = (rows: number, seed: number, mutate?: (d: Record<string, any>) => v
   mutate?.(document.data as Record<string, any>);
   return { customerId: 'cust-1', provenance: { ...provenance, capturedAt: CAPTURED }, document };
 };
-async function render(rows: number, seed: number, wait = 30_000, mutate?: (d: Record<string, any>) => void) {
+async function render(rows: number, seed: number, wait = 30_000, mutate?: (d: Record<string, any>) => void, payload?: unknown) {
   const t0 = performance.now();
   const res = await app.inject({
     method: 'POST', url: `/v1/documents:render?wait=${wait}`,
     headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}`, 'idempotency-key': `e2e-key-${++n}-${seed}` },
-    payload: JSON.stringify(body(rows, seed, mutate)),
+    payload: JSON.stringify(payload ?? body(rows, seed, mutate)),
   });
   let json = res.json() as Record<string, any>;
   let status = res.statusCode;
@@ -113,6 +113,20 @@ describe('real Chromium through the whole stack', () => {
     assert.equal(createHash('sha256').update(bytes).digest('hex'), row.sha256);
     assert.equal((await pool.query('SELECT pdf.verify_ledger() v')).rows[0].v, null);
     console.log(`METRIC first-render (cold browser) ${r.ms.toFixed(0)} ms, ${bytes.length} bytes, ${pages} pages`);
+  });
+
+  it('renders a purchase order as a real multi-page PDF, including a hostile vendor name', async () => {
+    const { document } = purchaseOrderToEnvelope(makePurchaseOrder(40, 9), 'po-e2e');
+    (document.data as any).vendor.name = '<script>alert(1)</script>Acme & Sons {{7*7}}';
+    const r = await render(40, 9, 30_000, undefined, { customerId: 'cust-1', provenance: { capturedAt: CAPTURED }, document });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    const bytes = (await app.inject({ method: 'GET', url: pathOf(r.json['downloadUrl']) })).rawPayload;
+    assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
+    const pages = (await PDFDocument.load(bytes)).getPageCount();
+    assert.ok(pages >= 3 && pages <= 5, `40 PO rows should span a few pages, got ${pages}`);
+    const row = (await pool.query(`SELECT template_version FROM pdf.documents WHERE id = $1`, [r.json['documentId']])).rows[0];
+    assert.equal(row.template_version, 'purchase-order@0.1.0');
+    console.log(`METRIC purchase order 40 rows: ${r.ms.toFixed(0)} ms, ${pages} pages, ${bytes.length} bytes`);
   });
 
   it('stamps the capture time, not the render time, into the PDF dates', async () => {

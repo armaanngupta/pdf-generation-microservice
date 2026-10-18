@@ -47,3 +47,37 @@ export interface InvoiceSnapshot {
   /** Provenance only. Must NOT feed the content hash (09 D.5). */
   capturedAt: string;
 }
+
+export interface PoLineItem {
+  slNo: number;
+  description: string;
+  hsn: string;
+  qty: number;
+  unit: string;
+  ratePaise: number;
+  discountPct: number;
+  taxablePaise: number;
+  gstRatePct: number;
+  gstPaise: number;
+  totalPaise: number;
+}
+
+export interface PurchaseOrderSnapshot {
+  documentType: 'purchase_order';
+  templateVersion: string;
+  poNo: string;
+  poDate: string;
+  expectedDelivery: string;
+  buyer: Party;
+  vendor: Party;
+  shipToLines: string[];
+  items: PoLineItem[];
+  totals: { taxablePaise: number; gstPaise: number; roundOffPaise: number; grandTotalPaise: number };
+  amountInWords: string;
+  paymentTerms: string;
+  deliveryTerms: string;
+  notes: string[];
+  preparedBy: string;
+  /** Provenance only. Must NOT feed the content hash (09 §D.5). */
+  capturedAt: string;
+}
