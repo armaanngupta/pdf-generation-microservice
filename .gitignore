@@ -4,3 +4,5 @@ dist/
 *.log
 .env
 bench/tmp/
+__pycache__/
+*.pyc
