@@ -55,6 +55,28 @@ services:
     mem_limit: 3g
     shm_size: 256m
 
+  # The demo ERP: a Django app standing in for the TranZact monolith, with a single-page UI that
+  # makes the service's behaviour (timers, queue, progress, backpressure) visible.
+  #   http://localhost:3300
+  erp:
+    build:
+      context: .
+      dockerfile: demo/Dockerfile
+    image: tranzact-erp-demo
+    environment:
+      ERP_DB_HOST: postgres
+      ERP_DB_PASSWORD: dev
+      PDF_SERVICE_URL: http://api:3000
+      PDF_SERVICE_PUBLIC_URL: http://localhost:3100
+      PDF_SERVICE_TOKEN: dev-service-token-change-me
+    ports:
+      - "3300:3300"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
 volumes:
   pgdata:
   pdfdata:

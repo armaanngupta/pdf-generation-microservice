@@ -12,7 +12,8 @@
     "test": "tsx --test \"src/**/*.test.ts\"",
     "bench": "tsx bench/run.ts",
     "bench:determinism": "tsx bench/determinism.ts",
-    "test:integration": "tsx --test \"test/integration/*.test.ts\""
+    "test:integration": "tsx --test \"test/integration/*.test.ts\"",
+    "test:ui": "tsx --test test/ui/demo-ui.test.ts"
   },
   "dependencies": {
     "fastify": "5.2.1",

@@ -1,0 +1,57 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TranZact ERP — PDF demo</title>
+  <link rel="icon" href="{% static 'img/tranzact-mark.svg' %}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand"><img src="{% static 'img/tranzact-mark.svg' %}" alt=""><b>tranzact</b></div>
+    <span class="demo-pill">PDF service demo</span>
+    <span class="company" id="company">{{ company }}</span>
+    <div class="top-spacer"></div>
+    <div class="net" title="Simulates the user's connection for the NEXT download (the service stays the same)">
+      Connection
+      <div class="seg" id="net">
+        <button data-net="normal" class="on">Normal</button>
+        <button data-net="slow">Slow</button>
+        <button data-net="flaky">Drops mid-download</button>
+      </div>
+    </div>
+    <button class="btn toggle-activity" id="toggle-activity">Activity <span class="badge-n" id="activity-n">0</span></button>
+    <div class="avatar">AG</div>
+  </header>
+
+  <aside class="side">
+    <h6>Sales &amp; Purchase</h6>
+    <nav class="nav" id="nav">
+      <a data-view="invoice" class="on"><span class="ic">▤</span><span>Tax invoices</span></a>
+      <a data-view="po"><span class="ic">▥</span><span>Purchase orders</span></a>
+    </nav>
+    <h6>PDF service</h6>
+    <nav class="nav" id="nav2">
+      <a data-view="stress"><span class="ic">⚡</span><span>Stress test</span></a>
+      <a data-view="ops"><span class="ic">◉</span><span>Service health</span></a>
+      <a data-view="verify"><span class="ic">✓</span><span>Verify a PDF</span></a>
+    </nav>
+    <div class="foot">Demo harness: a Django app standing in for the TranZact monolith. Data is mock. PDFs are rendered by the real service at <span class="mono" id="svc-url">{{ pdf_public_url }}</span>.</div>
+  </aside>
+
+  <div class="main">
+    <main class="page" id="page"></main>
+    <aside class="drawer" id="drawer">
+      <div class="drawer-head"><h2>Activity</h2><div class="grow"></div><button class="btn sm ghost" id="clear-activity">Clear finished</button><button class="btn sm ghost" id="close-activity">✕</button></div>
+      <div class="drawer-body" id="activity"><div class="empty">Nothing running. Generate a PDF and watch each step here.</div></div>
+    </aside>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+<script src="{% static 'js/app.js' %}"></script>
+</body>
+</html>
