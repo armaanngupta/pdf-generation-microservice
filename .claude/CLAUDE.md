@@ -100,7 +100,14 @@ requiring validation, never as established fact.
   `docs/DEAD-ENDS.md`, raw data in `bench/results/`. `09` §B.7 carries the measured
   capacity. **Open:** 8000-row/6 GB rerun (Docker dropped), real-hardware rerun, images/
   fonts in the template, HTML-optimised/chunked/isolated arms (only if a real template fails).
-- Phase 2 groundwork written, unit-tested (14 tests): `src/shared/{schemas,state,hash}.ts`,
-  `db/migrations/001_init.sql`, `db/queries/queue.sql`. **The SQL has not been run against
-  a real Postgres yet.** No API, queue client or worker yet.
-- Nothing is committed (repo has no commits).
+- **Phase 2 single-document and bulk paths built and tested**: API (`src/api`), worker
+  (`src/worker`), renderer (`src/render`), submit service, migrations 001-003, local storage
+  behind a `Storage` interface. 23 unit + 40 integration (real Postgres) + 11 end-to-end
+  (real Chromium, in Docker) tests pass; `docker compose up` verified with real `curl`.
+  Several tests were mutation-checked (`docs/DEAD-ENDS.md` §E). Measured end-to-end p95
+  573 ms (laptop, `docs/BENCHMARKS.md` §10).
+- **Not built:** bulk ZIP/bundle assembly, purchase-order template, verify endpoints + QR
+  footer (Phase 4), S3 implementation, chunked rendering (demoted to stretch, `09` §D.4),
+  Phase 5 load/containment tests, `APPROACH.md` and the architecture diagram (Phase 6).
+- Design change vs `02`: per-document content-addressed snapshots, not one blob (`09` §D.5).
+- First three commits exist (`git log`); everything after them is uncommitted.

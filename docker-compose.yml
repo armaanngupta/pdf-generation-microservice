@@ -1,0 +1,60 @@
+# Local stack: Postgres + API + worker. Production runs API and worker as processes next to
+# Django on the existing EC2 box (no new compute); this file is for development and demos.
+#   docker compose up --build
+#   npx tsx scripts/payload.ts 25 | curl -s -X POST localhost:3100/v1/documents:render?wait=5000 \
+#        -H 'Authorization: Bearer dev-service-token-change-me' -H "Idempotency-Key: $(date +%s)-demo" \
+#        -H 'Content-Type: application/json' --data-binary @-
+x-app: &app
+  build: .
+  image: tranzact-pdf
+  environment: &env
+    DATABASE_URL: postgres://postgres:dev@postgres:5432/pdf
+    STORAGE_DIR: /data
+    PUBLIC_BASE_URL: http://localhost:3100
+    URL_SIGNING_SECRET: dev-url-signing-secret-change-me
+    SERVICE_TOKEN: dev-service-token-change-me
+  volumes:
+    - pdfdata:/data
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: pdf
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d pdf"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  api:
+    <<: *app
+    command: ["npx", "tsx", "src/api/main.ts"]
+    environment:
+      <<: *env
+      HOST: 0.0.0.0
+    ports:
+      - "3100:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  worker:
+    <<: *app
+    command: ["npx", "tsx", "src/worker/main.ts"]
+    # Mirrors the production constraint: the renderer shares a 2-vCPU box (see 09 §D.2).
+    cpus: "2"
+    mem_limit: 3g
+    shm_size: 256m
+
+volumes:
+  pgdata:
+  pdfdata:

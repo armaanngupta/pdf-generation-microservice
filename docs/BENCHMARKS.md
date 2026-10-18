@@ -168,3 +168,28 @@ bash bench/sweep.sh         # main, OOM/shm, cold, determinism
 bash bench/sweep-cliff.sh   # cliff + concurrent heavy + determinism
 node bench/report.ts        # regenerate docs/benchmark-tables.md
 ```
+
+## 10. End-to-end measurements (Phase 2 stack, real Chromium)
+
+From `test/e2e/real-render.test.ts` (printed as `METRIC` lines), run in Docker with
+`--cpus=2 --memory=3g`, two workers, API + Postgres + local storage in the loop. **Same
+caveats as §1: dev-laptop CPU, not an r6i.large; single run; n is small.** These are not
+statistical claims.
+
+| Measurement | Result |
+|---|---|
+| First render after start (cold browser), 25 rows | 1692 ms |
+| 30 sequential single requests (25/100 rows), warm, API→DB→storage→Chromium→response | **p50 372 ms, p95 573 ms, max 582 ms** |
+| One 1000-row single document | 2984 ms, 4.6 MB |
+| 6 simultaneous 25-row singles on 2 slots | slowest 3359 ms |
+| Bulk of 20 × 25-row documents | 5.8 s (≈208 docs/min) |
+| `docker compose up` from scratch, `curl`: cold request / identical content under a new key | 1.0 s / 23 ms |
+
+- The warm single-request p50 (372 ms) is ~3× the bare render time in §3 (0.11 s at 25 rows,
+  2 CPUs): the difference is the API, Postgres, snapshot/PDF storage and job hand-off.
+- The 3.4 s slowest-of-six shows queueing on two slots even at 25 rows: six requests that
+  arrive together do not all meet a sub-second target. Consistent with `09` §B.7.
+- Storage here is the local disk. S3 PUT/GET latency will add to every number above and is
+  **not measured**.
+- The test asserts p95 < 5 s and passes with ~9× margin on this hardware. That is a
+  statement about this machine, not about an r6i.large (§1, threat 1).
