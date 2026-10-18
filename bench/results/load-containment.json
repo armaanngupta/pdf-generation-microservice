@@ -1,0 +1,9 @@
+{
+ "hogAloneItPerSec": 97622222,
+ "hogWithRendererItPerSec": 104375000,
+ "hogRetained": 1.069,
+ "rendererAlonePerMin": 272,
+ "rendererWithHogPerMin": 44,
+ "rendererKept": 0.162,
+ "hogSamplesInWindow": 40
+}

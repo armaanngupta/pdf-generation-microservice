@@ -31,7 +31,15 @@ export interface SubmitInput {
 }
 
 export type SubmitOutcome =
-  | { kind: 'accepted'; requestId: string; replayed: boolean; lane: Lane; etaSeconds: number | null }
+  | {
+      kind: 'accepted';
+      requestId: string;
+      replayed: boolean;
+      lane: Lane;
+      etaSeconds: number | null;
+      /** Active jobs (queued + running) including this request's. 0 on an idempotent replay. */
+      queueDepth: number;
+    }
   | { kind: 'rejected'; status: 422; code: string; message: string; docId?: string }
   | { kind: 'busy'; scope: 'bulk' | 'all'; retryAfterSeconds: number }
   | { kind: 'conflict' };
@@ -85,7 +93,7 @@ export async function submit(deps: SubmitDeps, input: SubmitInput): Promise<Subm
   const existing = await findRequestByKey(pool, input.customerId, input.idempotencyKey);
   if (existing) {
     if (existing.payload_hash !== payloadHash) return { kind: 'conflict' };
-    return { kind: 'accepted', requestId: existing.id, replayed: true, lane, etaSeconds: null };
+    return { kind: 'accepted', requestId: existing.id, replayed: true, lane, etaSeconds: null, queueDepth: 0 };
   }
 
   const invalid = validateDocuments(input.documents, cfg);
@@ -160,5 +168,8 @@ export async function submit(deps: SubmitDeps, input: SubmitInput): Promise<Subm
   });
   if (result.outcome === 'conflict') return { kind: 'conflict' };
   const etaSeconds = await estimateEtaSeconds(pool, lane, cfg.WORKER_CONCURRENCY);
-  return { kind: 'accepted', requestId: result.requestId, replayed: result.outcome === 'replayed', lane, etaSeconds };
+  return {
+    kind: 'accepted', requestId: result.requestId, replayed: result.outcome === 'replayed', lane, etaSeconds,
+    queueDepth: total + incoming,
+  };
 }

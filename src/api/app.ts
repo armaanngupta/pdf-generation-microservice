@@ -99,7 +99,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       if (!r) throw new Error('request vanished');
       const settled = r.jobs.every((j) => j.status === 'done' || j.status === 'permanent_failed');
       if (settled || Date.now() >= deadline) return r;
-      await sleep(50);
+      await sleep(100); // each waiting request costs 2 queries per tick; bounded by DEPTH_SYNC_MAX
     }
   }
 
@@ -174,7 +174,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     if (o.kind !== 'accepted') return sendOutcome(reply, o);
 
     const q = z.coerce.number().int().min(0).safeParse((req.query as { wait?: string }).wait ?? cfg.WAIT_MAX_MS);
-    const waitMs = Math.min(q.success ? q.data : cfg.WAIT_MAX_MS, cfg.WAIT_MAX_MS);
+    // Holding the connection only makes sense while a render can finish in the window. With a
+    // deep queue it cannot, and a wait just burns a connection plus a DB poll loop per request
+    // (found by the burst load test: p50 3.6 s to ANSWER, CPU pinned). 09 §D.3: >= 50 -> 202 now.
+    const waitMs = o.queueDepth >= cfg.DEPTH_SYNC_MAX ? 0 : Math.min(q.success ? q.data : cfg.WAIT_MAX_MS, cfg.WAIT_MAX_MS);
     const r = await waitUntilSettled(o.requestId, waitMs);
     const job = r.jobs[0];
     if (job?.status === 'done' && job.document_id) {

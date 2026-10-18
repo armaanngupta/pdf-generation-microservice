@@ -743,3 +743,27 @@ describe('verification', () => {
     assert.deepEqual(bad, { intact: false, firstBrokenSeq: 2, entries: 3 });
   });
 });
+
+describe('synchronous wait', () => {
+  // Regression for a defect the burst load test found: the API held every request for the full
+  // wait window even when hundreds of jobs were queued, so nothing could finish inside it.
+  it('answers 202 at once when the queue is too deep for a render to finish in the window', async () => {
+    const a = buildApp({ pool, storage, cfg: { ...cfg, DEPTH_SYNC_MAX: 3 }, localStorage: storage });
+    for (let i = 0; i < 2; i++) await post(a, '/v1/documents:render?wait=0', singleBody(5, 1300 + i)); // depth 2
+    const t0 = Date.now();
+    const res = await post(a, '/v1/documents:render?wait=3000', singleBody(5, 1310)); // depth 3 >= 3
+    assert.equal(res.status, 202);
+    assert.ok(Date.now() - t0 < 1000, `held the connection for ${Date.now() - t0} ms despite a deep queue`);
+    await a.close();
+  });
+
+  it('still waits (up to the cap) while the queue is shallow', async () => {
+    const a = buildApp({ pool, storage, cfg: { ...cfg, DEPTH_SYNC_MAX: 50, WAIT_MAX_MS: 700 }, localStorage: storage });
+    const t0 = Date.now();
+    const res = await post(a, '/v1/documents:render?wait=3000', singleBody(5, 1320)); // no worker: cannot finish
+    assert.equal(res.status, 202);
+    const held = Date.now() - t0;
+    assert.ok(held >= 600 && held < 2000, `expected to wait about the 700 ms cap, waited ${held} ms`);
+    await a.close();
+  });
+});

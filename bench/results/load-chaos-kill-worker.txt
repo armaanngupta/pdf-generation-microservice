@@ -1,0 +1,30 @@
+TAP version 13
+# METRIC killed worker with 21/60 done, 2 running; Chromium browsers still alive 1.5 s later: 0 (0 = they died with their parent)
+# METRIC recovered in 14.2 s: jobs {"done":60}, retried 2, bundle ready with 60 PDFs; chrome processes now 20
+# Subtest: SIGKILL the worker mid-bulk
+    # Subtest: the bulk still completes, nothing is lost, the bundle is published
+    ok 1 - the bulk still completes, nothing is lost, the bundle is published
+      ---
+      duration_ms: 22996.019317
+      ...
+# METRIC chrome processes: 20; Chromium browser main processes: 2
+    # Subtest: leaves no orphaned Chromium processes behind once the replacement worker is running
+    ok 2 - leaves no orphaned Chromium processes behind once the replacement worker is running
+      ---
+      duration_ms: 2029.071439
+      ...
+    1..2
+ok 1 - SIGKILL the worker mid-bulk
+  ---
+  duration_ms: 26665.842142
+  type: 'suite'
+  ...
+1..1
+# tests 2
+# suites 1
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 29442.653185

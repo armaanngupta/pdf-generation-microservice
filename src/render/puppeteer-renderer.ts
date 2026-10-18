@@ -86,6 +86,11 @@ export class BrowserPool {
 function defaultLaunch(): Promise<Browser> {
   return puppeteer.launch({
     headless: true,
+    // Talk to Chromium over a pipe instead of a websocket: when this process dies (OOM-kill,
+    // SIGKILL, crash) the pipe closes and Chromium exits with it. With the default websocket the
+    // browser outlived a SIGKILLed worker, leaving ~11 orphaned processes per browser holding
+    // memory next to Django (found by test/chaos/kill-worker.test.ts).
+    pipe: true,
     // --no-sandbox is acceptable only inside the dedicated pdf.slice / container (09 §D.2).
     args: ['--no-sandbox', '--disable-gpu', '--font-render-hinting=none'],
   });

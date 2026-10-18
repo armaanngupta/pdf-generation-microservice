@@ -30,6 +30,8 @@ const Env = z.object({
 
   // Admission control (09 §D.3). Placeholders until Phase 5 measures the real service rate.
   WAIT_MAX_MS: z.coerce.number().int().min(0).default(3500),
+  /** At or above this many active jobs a render cannot finish inside the wait window: answer 202 at once. */
+  DEPTH_SYNC_MAX: z.coerce.number().int().default(50),
   DEPTH_BULK_REJECT: z.coerce.number().int().default(500),
   DEPTH_HARD_CAP: z.coerce.number().int().default(5000),
   PER_CUSTOMER_MAX_ACTIVE: z.coerce.number().int().default(2000),
