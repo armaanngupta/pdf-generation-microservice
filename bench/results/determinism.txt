@@ -1,0 +1,18 @@
+50b541bb0f3591ad same browser #1 177428 bytes
+d12c7b818a02c816 same browser #2 177428 bytes
+8f155019bcb601f8 same browser #3 177428 bytes
+5cc1472762258cbd fresh browser #1 177428 bytes
+7232d0876dfbd3c1 fresh browser #2 177428 bytes
+
+byte-identical across all renders: false
+first differing offset: 246
+A: "PDF m132)\n/CreationDate (D:20261017160315+00'00')\n/ModDate (D:20261017160315+00'00')>>\nendobj\n3 0 ob"
+B: "PDF m132)\n/CreationDate (D:20261017160316+00'00')\n/ModDate (D:20261017160316+00'00')>>\nendobj\n3 0 ob"
+/CreationDate: /CreationDate (D:20261017160315+00'00')
+/ModDate: /ModDate (D:20261017160315+00'00')
+/Producer: /Producer (Skia/PDF m132)
+/Creator: /Creator (Mozilla/5.0 \(X11; Linux x86_64\)
+/ID: /ID (node00000036)
+identical after normalising dates and /ID (first two): true
+distinct raw hashes: 5 of 5
+distinct hashes after zeroing CreationDate/ModDate: 1 of 5

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tax Invoice {{invoiceNo}}</title>
+<style>
+  @page { size: A4; margin: 12mm 10mm 16mm 10mm; }
+  * { box-sizing: border-box; }
+  body { font-family: 'Noto Sans', 'Liberation Sans', Arial, sans-serif; font-size: 8.5pt; color: #111; margin: 0; }
+  h1 { font-size: 14pt; margin: 0 0 2mm; text-align: center; letter-spacing: 1px; }
+  .parties { display: flex; gap: 4mm; margin-bottom: 3mm; }
+  .box { flex: 1; border: 0.3mm solid #444; padding: 2mm; }
+  .box h2 { font-size: 8pt; margin: 0 0 1mm; text-transform: uppercase; color: #555; }
+  .meta { width: 100%; border-collapse: collapse; margin-bottom: 3mm; }
+  .meta td { border: 0.3mm solid #444; padding: 1mm 2mm; }
+  table.items { width: 100%; border-collapse: collapse; }
+  table.items th, table.items td { border: 0.3mm solid #444; padding: 1mm 1.2mm; vertical-align: top; }
+  table.items thead { display: table-header-group; }
+  table.items th { background: #e8e8e8; font-size: 7.5pt; }
+  table.items tr { break-inside: avoid; }
+  .r { text-align: right; }
+  .c { text-align: center; }
+  .totals { margin-top: 3mm; width: 55%; margin-left: auto; border-collapse: collapse; }
+  .totals td { border: 0.3mm solid #444; padding: 1mm 2mm; }
+  .grand td { font-weight: bold; background: #f0f0f0; }
+  .words { margin: 3mm 0; font-style: italic; }
+  .foot { display: flex; gap: 4mm; margin-top: 3mm; break-inside: avoid; }
+  .foot .box { font-size: 8pt; }
+  ol { margin: 0; padding-left: 4mm; }
+  .asof { margin-top: 4mm; font-size: 7.5pt; color: #444; text-align: right; }
+</style>
+</head>
+<body>
+<h1>TAX INVOICE</h1>
+
+<table class="meta">
+  <tr>
+    <td><b>Invoice No:</b> {{invoiceNo}}</td>
+    <td><b>Date:</b> {{invoiceDate}}</td>
+    <td><b>Place of Supply:</b> {{placeOfSupply}}</td>
+  </tr>
+</table>
+
+<div class="parties">
+  <div class="box">
+    <h2>Seller</h2>
+    <b>{{seller.name}}</b><br>
+    {{#each seller.addressLines}}{{this}}<br>{{/each}}
+    GSTIN: {{seller.gstin}}<br>
+    State: {{seller.state}} ({{seller.stateCode}})
+  </div>
+  <div class="box">
+    <h2>Bill To</h2>
+    <b>{{buyer.name}}</b><br>
+    {{#each buyer.addressLines}}{{this}}<br>{{/each}}
+    GSTIN: {{buyer.gstin}}<br>
+    State: {{buyer.state}} ({{buyer.stateCode}})
+  </div>
+</div>
+
+<table class="items">
+  <thead>
+    <tr>
+      <th>Sl</th><th>Description</th><th>HSN/SAC</th><th>Qty</th><th>Unit</th>
+      <th>Rate (₹)</th><th>Disc %</th><th>Taxable (₹)</th>
+      <th>CGST %</th><th>CGST (₹)</th><th>SGST %</th><th>SGST (₹)</th><th>Total (₹)</th>
+    </tr>
+  </thead>
+  <tbody>
+  {{#each items}}
+    <tr>
+      <td class="c">{{slNo}}</td>
+      <td>{{description}}</td>
+      <td class="c">{{hsn}}</td>
+      <td class="r">{{qty}}</td>
+      <td class="c">{{unit}}</td>
+      <td class="r">{{inr ratePaise}}</td>
+      <td class="r">{{discountPct}}</td>
+      <td class="r">{{inr taxablePaise}}</td>
+      <td class="r">{{cgstRatePct}}</td>
+      <td class="r">{{inr cgstPaise}}</td>
+      <td class="r">{{sgstRatePct}}</td>
+      <td class="r">{{inr sgstPaise}}</td>
+      <td class="r">{{inr totalPaise}}</td>
+    </tr>
+  {{/each}}
+  </tbody>
+</table>
+
+<table class="totals">
+  <tr><td>Taxable value</td><td class="r">₹ {{inr totals.taxablePaise}}</td></tr>
+  <tr><td>CGST</td><td class="r">₹ {{inr totals.cgstPaise}}</td></tr>
+  <tr><td>SGST</td><td class="r">₹ {{inr totals.sgstPaise}}</td></tr>
+  <tr><td>Round off</td><td class="r">₹ {{inr totals.roundOffPaise}}</td></tr>
+  <tr class="grand"><td>Grand total</td><td class="r">₹ {{inr totals.grandTotalPaise}}</td></tr>
+</table>
+
+<p class="words"><b>Amount in words:</b> {{amountInWords}}</p>
+
+<div class="foot">
+  <div class="box">
+    <h2>Bank details</h2>
+    {{bank.name}}<br>A/c: {{bank.accountNo}}<br>IFSC: {{bank.ifsc}}<br>{{bank.branch}}
+  </div>
+  <div class="box">
+    <h2>Terms &amp; conditions</h2>
+    <ol>{{#each terms}}<li>{{this}}</li>{{/each}}</ol>
+  </div>
+</div>
+
+<div class="asof">Data as of {{capturedAt}}</div>
+</body>
+</html>

@@ -1,0 +1,30 @@
+{
+  "name": "tranzact-pdf-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "PDF generation microservice for an ERP (TranZact SDE Round-1 take-home)",
+  "engines": {
+    "node": ">=22 <23"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test \"src/**/*.test.ts\"",
+    "bench": "tsx bench/run.ts",
+    "bench:determinism": "tsx bench/determinism.ts",
+    "test:integration": "tsx --test \"test/integration/*.test.ts\""
+  },
+  "dependencies": {
+    "handlebars": "4.7.8",
+    "pdf-lib": "1.17.1",
+    "pg": "8.13.1",
+    "puppeteer": "24.1.0",
+    "zod": "3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.7",
+    "@types/pg": "8.11.10",
+    "tsx": "4.19.2",
+    "typescript": "5.7.3"
+  }
+}
