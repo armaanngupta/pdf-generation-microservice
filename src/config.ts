@@ -29,6 +29,12 @@ const Env = z.object({
   PER_CUSTOMER_MAX_ACTIVE: z.coerce.number().int().default(2000),
   REQUEST_DEADLINE_SECONDS: z.coerce.number().int().default(3600),
   PRESIGN_TTL_SECONDS: z.coerce.number().int().default(900),
+
+  // Bulk ZIP bundles (04 C3): parts of at most ~25 MB so a dropped connection costs one part.
+  BUNDLE_PART_BYTES: z.coerce.number().int().min(1024).default(25 * 1024 * 1024),
+  BUNDLE_LEASE_SECONDS: z.coerce.number().int().min(5).default(120),
+  BUNDLE_RETRY_SECONDS: z.coerce.number().min(0).default(5),
+  BUNDLE_MAX_ATTEMPTS: z.coerce.number().int().min(1).default(3),
 });
 
 export type Config = z.infer<typeof Env>;

@@ -1,5 +1,6 @@
 import pg from 'pg';
 import type { Logger } from '../log.js';
+import { Wakeup } from './wakeup.js';
 
 /**
  * Wakes idle workers the moment a job is enqueued (Postgres LISTEN/NOTIFY), so queue pickup
@@ -8,7 +9,7 @@ import type { Logger } from '../log.js';
  */
 export class JobNotifier {
   private client: pg.Client | null = null;
-  private readonly waiters = new Set<() => void>();
+  private readonly wakeup = new Wakeup();
 
   constructor(
     private readonly connectionString: string,
@@ -28,27 +29,12 @@ export class JobNotifier {
   }
 
   wake(): void {
-    for (const w of [...this.waiters]) w();
+    this.wakeup.wake();
   }
 
-  /**
-   * Resolves on the next notification, after `timeoutMs`, or when `signal` aborts (already
-   * aborted resolves at once), whichever comes first. The signal closes the shutdown race
-   * where stop() fires before a worker has started waiting.
-   */
+  /** Resolves on the next notification, after `timeoutMs`, or when `signal` aborts. */
   wait(timeoutMs: number, signal?: AbortSignal): Promise<void> {
-    return new Promise((resolve) => {
-      if (signal?.aborted) return resolve();
-      const done = (): void => {
-        clearTimeout(timer);
-        this.waiters.delete(done);
-        signal?.removeEventListener('abort', done);
-        resolve();
-      };
-      const timer = setTimeout(done, timeoutMs);
-      this.waiters.add(done);
-      signal?.addEventListener('abort', done, { once: true });
-    });
+    return this.wakeup.wait(timeoutMs, signal);
   }
 
   async stop(): Promise<void> {

@@ -340,3 +340,93 @@ export async function recentCounts(db: Db): Promise<{ rendered1h: number; failed
   );
   return { rendered1h: r.rows[0]?.rendered ?? 0, failed1h: r.rows[0]?.failed ?? 0 };
 }
+
+// ---- Bundles ------------------------------------------------------------------------
+
+export interface BundleEntry {
+  docIndex: number;
+  docId: string;
+  filename: string;
+  bytes: number;
+  sha256: string;
+}
+export interface BundlePartRow {
+  part_no: number;
+  total_parts: number;
+  s3_key: string;
+  byte_size: string;
+  sha256: string;
+  entries: BundleEntry[];
+}
+export type BundleState = 'none' | 'building' | 'ready' | 'skipped' | 'failed';
+
+export async function claimBundle(db: Db, leaseSeconds: number, maxAttempts: number): Promise<{ id: string; attempts: number } | null> {
+  const r = await db.query<{ id: string; bundle_attempts: number }>(q('claim_bundle'), [leaseSeconds, maxAttempts]);
+  const row = r.rows[0];
+  return row ? { id: row.id, attempts: row.bundle_attempts } : null;
+}
+
+export async function extendBundleLease(db: Db, requestId: string, leaseSeconds: number): Promise<boolean> {
+  return ((await db.query(q('extend_bundle_lease'), [requestId, leaseSeconds])).rowCount ?? 0) > 0;
+}
+
+export async function releaseBundle(
+  db: Db, requestId: string, retryDelaySeconds: number, maxAttempts: number, error: string,
+): Promise<'building' | 'failed' | 'lost'> {
+  const r = await db.query<{ bundle_state: 'building' | 'failed' }>(q('release_bundle'), [requestId, retryDelaySeconds, maxAttempts, error]);
+  return r.rows[0]?.bundle_state ?? 'lost';
+}
+
+export async function failStuckBundles(db: Db, maxAttempts: number): Promise<string[]> {
+  return (await db.query<{ id: string }>(q('fail_stuck_bundles'), [maxAttempts])).rows.map((r) => r.id);
+}
+
+/** Parts are written and the request flips to ready/skipped in ONE transaction. */
+export async function finishBundle(
+  pool: pg.Pool, requestId: string, state: 'ready' | 'skipped',
+  parts: { partNo: number; totalParts: number; s3Key: string; byteSize: number; sha256: string; entries: BundleEntry[] }[],
+): Promise<boolean> {
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const lock = await c.query("SELECT 1 FROM pdf.requests WHERE id = $1 AND bundle_state = 'building' FOR UPDATE", [requestId]);
+    if ((lock.rowCount ?? 0) === 0) {
+      await c.query('ROLLBACK');
+      return false; // someone else finished it, or it was failed
+    }
+    await c.query('DELETE FROM pdf.bundle_parts WHERE request_id = $1', [requestId]);
+    for (const p of parts) {
+      await c.query(
+        `INSERT INTO pdf.bundle_parts (request_id, part_no, total_parts, s3_key, byte_size, sha256, entries)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [requestId, p.partNo, p.totalParts, p.s3Key, p.byteSize, p.sha256, JSON.stringify(p.entries)],
+      );
+    }
+    await c.query(
+      `UPDATE pdf.requests SET bundle_state = $2, bundle_lease_until = NULL, bundle_error = NULL, bundle_built_at = now()
+       WHERE id = $1`,
+      [requestId, state],
+    );
+    await c.query('COMMIT');
+    return true;
+  } catch (e) {
+    await c.query('ROLLBACK').catch(() => undefined);
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+export async function getBundle(
+  db: Db, requestId: string,
+): Promise<{ state: BundleState; error: string | null; builtAt: Date | null; parts: BundlePartRow[] }> {
+  const r = await db.query<{ bundle_state: BundleState; bundle_error: string | null; bundle_built_at: Date | null }>(
+    'SELECT bundle_state, bundle_error, bundle_built_at FROM pdf.requests WHERE id = $1', [requestId],
+  );
+  const row = r.rows[0];
+  if (!row) throw new Error(`request ${requestId} not found`);
+  const parts = await db.query<BundlePartRow>(
+    'SELECT part_no, total_parts, s3_key, byte_size, sha256, entries FROM pdf.bundle_parts WHERE request_id = $1 ORDER BY part_no', [requestId],
+  );
+  return { state: row.bundle_state, error: row.bundle_error, builtAt: row.bundle_built_at, parts: parts.rows };
+}

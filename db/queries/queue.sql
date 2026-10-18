@@ -81,3 +81,53 @@ WHERE request_id = $1;
 -- name: queue_depth
 -- Admission control input (09 §D.3).
 SELECT lane, count(*) AS depth FROM pdf.jobs WHERE status IN ('queued', 'running') GROUP BY lane;
+
+-- name: claim_bundle
+-- Bundle assembly, leased like a render job. A bulk request is eligible once no child is
+-- queued/running (partial success is still bundled). A bundle whose assembler died is
+-- re-claimed after its lease expires, up to $2 attempts.
+--   $1 lease seconds   $2 max attempts
+WITH next AS (
+    SELECT r.id
+    FROM pdf.requests r
+    WHERE r.kind = 'bulk'
+      AND (r.bundle_state = 'none'
+           OR (r.bundle_state = 'building' AND r.bundle_lease_until < now() AND r.bundle_attempts < $2))
+      AND NOT EXISTS (SELECT 1 FROM pdf.jobs j WHERE j.request_id = r.id AND j.status IN ('queued', 'running'))
+    ORDER BY r.created_at
+    FOR UPDATE OF r SKIP LOCKED
+    LIMIT 1
+)
+UPDATE pdf.requests r
+SET bundle_state = 'building',
+    bundle_lease_until = now() + make_interval(secs => $1),
+    bundle_attempts = r.bundle_attempts + 1
+FROM next
+WHERE r.id = next.id
+RETURNING r.id, r.bundle_attempts;
+
+-- name: extend_bundle_lease
+--   $1 request id   $2 lease seconds
+UPDATE pdf.requests
+SET bundle_lease_until = now() + make_interval(secs => $2)
+WHERE id = $1 AND bundle_state = 'building'
+RETURNING id;
+
+-- name: release_bundle
+-- The assembler failed. Retry after a short delay, or give up once attempts are exhausted.
+--   $1 request id   $2 retry delay seconds   $3 max attempts   $4 error text
+UPDATE pdf.requests
+SET bundle_state = CASE WHEN bundle_attempts >= $3 THEN 'failed' ELSE 'building' END,
+    bundle_lease_until = CASE WHEN bundle_attempts >= $3 THEN NULL ELSE now() + make_interval(secs => $2) END,
+    bundle_error = left($4, 500)
+WHERE id = $1 AND bundle_state = 'building'
+RETURNING bundle_state;
+
+-- name: fail_stuck_bundles
+-- An assembler that crashed on its last attempt never calls release_bundle.
+--   $1 max attempts
+UPDATE pdf.requests
+SET bundle_state = 'failed', bundle_lease_until = NULL,
+    bundle_error = COALESCE(bundle_error, 'assembler stopped responding')
+WHERE bundle_state = 'building' AND bundle_lease_until < now() AND bundle_attempts >= $1
+RETURNING id;

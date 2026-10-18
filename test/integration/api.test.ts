@@ -15,10 +15,13 @@ import { jsonLogger, silentLogger } from '../../src/log.js';
 import { FakeRenderer } from '../../src/render/fake-renderer.js';
 import { PermanentRenderError, TransientRenderError } from '../../src/render/renderer.js';
 import { invoiceToEnvelope } from '../../src/shared/envelope.js';
+import { claimBundle } from '../../src/db/repo.js';
 import { makeInvoice } from '../../src/shared/fixtures.js';
 import { LocalStorage } from '../../src/storage/storage.js';
 import { JobNotifier } from '../../src/worker/notifier.js';
 import { Worker } from '../../src/worker/worker.js';
+import { crc32 } from 'node:zlib';
+import { readZip } from '../zip-reader.js';
 import { createTestDb } from './helpers.js';
 
 const TOKEN = 'test-token-test-token';
@@ -33,13 +36,13 @@ const key = (): string => `idem-key-${++keyN}-${Date.now()}`;
 
 const started: { stop: () => Promise<void> }[] = [];
 
-async function startWorker(opts: { renderer?: FakeRenderer; concurrency?: number } = {}) {
+async function startWorker(opts: { renderer?: FakeRenderer; concurrency?: number; cfg?: Partial<Config> } = {}) {
   const renderer = opts.renderer ?? new FakeRenderer();
   const notifier = new JobNotifier(dbUrl, silentLogger);
   await notifier.start();
   const worker = new Worker({
     pool, storage, renderer, notifier, log: process.env['TEST_LOG'] ? jsonLogger() : silentLogger,
-    cfg: { ...cfg, WORKER_CONCURRENCY: opts.concurrency ?? 2 },
+    cfg: { ...cfg, WORKER_CONCURRENCY: opts.concurrency ?? 2, ...opts.cfg },
   });
   worker.start();
   const stop = async (): Promise<void> => {
@@ -405,5 +408,148 @@ describe('access control and downloads', () => {
 
     clock += (cfg.PRESIGN_TTL_SECONDS + 1) * 1000;
     assert.equal((await download(url)).status, 403, 'expired');
+  });
+});
+
+describe('bundles', () => {
+  const sha256 = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
+  const bundleSettled = (j: Record<string, any>): boolean => ['ready', 'unavailable', 'failed'].includes(j['bundle']?.state);
+  const quick: Partial<Config> = { POLL_INTERVAL_MS: 100 };
+  const prov = { capturedAt: '2026-10-12T14:32:07+05:30' };
+  const pad = (i: number): string => String(i + 1).padStart(3, '0');
+
+  it('zips every document of a bulk, byte-identical to the individual PDFs', async () => {
+    await startWorker();
+    const res = await post(app, '/v1/jobs', bulkBody(7, 800));
+    const j = await pollJob(res.body['requestId'], (x) => x['bundle']?.state === 'ready');
+    assert.equal(j['bundle'].state, 'ready');
+    assert.equal(j['bundle'].parts.length, 1);
+    const part = j['bundle'].parts[0];
+    assert.equal(part.documents, 7);
+    const z = await download(part.downloadUrl);
+    assert.equal(z.status, 200);
+    assert.equal(z.headers['content-type'], 'application/zip');
+    assert.equal(sha256(z.raw), part.sha256, 'served bytes match the recorded hash');
+    assert.equal(z.raw.length, part.bytes);
+    const entries = await readZip(Buffer.from(z.raw));
+    assert.equal(entries.length, 7);
+    for (const [i, e] of entries.entries()) {
+      assert.equal(e.name, `${pad(i)}_bulk-800-${i}.pdf`);
+      assert.deepEqual(e.data, Buffer.from((await download(j['jobs'][i].downloadUrl)).raw), `${e.name} equals the individual download`);
+      assert.equal(e.crc32 >>> 0, crc32(e.data) >>> 0);
+    }
+  });
+
+  it('the manifest says what exists, where it is, and its hash', async () => {
+    await startWorker();
+    const res = await post(app, '/v1/jobs', bulkBody(4, 810));
+    const rid = res.body['requestId'];
+    await pollJob(rid, (x) => x['bundle']?.state === 'ready');
+    const m = (await get(`/v1/jobs/${rid}/manifest`)).json();
+    assert.equal(m['total'], 4);
+    assert.equal(m['documents'].length, 4);
+    assert.equal(m['bundle'].state, 'ready');
+    for (const [i, d] of m['documents'].entries()) {
+      assert.equal(d.docIndex, i);
+      assert.equal(d.status, 'done');
+      assert.equal(d.part, 1);
+      assert.equal(d.filename, `${pad(i)}_bulk-810-${i}.pdf`);
+      assert.equal(sha256((await download(d.downloadUrl)).raw), d.sha256);
+    }
+    assert.equal((await get(`/v1/jobs/${rid}/manifest`, 'cust-2')).status, 404);
+    assert.equal((await get(`/v1/jobs/${rid}/manifest`, null)).status, 400);
+  });
+
+  it('splits into parts under the size limit; each document is in exactly one; parts resume with Range', async () => {
+    const w = await startWorker();
+    const probe = await post(app, '/v1/documents:render?wait=3000', singleBody(5, 820));
+    const size = Number((await pool.query('SELECT byte_size FROM pdf.documents WHERE id = $1', [probe.body['documentId']])).rows[0].byte_size);
+    await w.stop();
+    started.pop();
+    await startWorker({ cfg: { BUNDLE_PART_BYTES: Math.floor(size * 2.5) } });
+    const res = await post(app, '/v1/jobs', bulkBody(7, 830));
+    const j = await pollJob(res.body['requestId'], (x) => x['bundle']?.state === 'ready');
+    const parts = j['bundle'].parts as Record<string, any>[];
+    assert.ok(parts.length >= 3, `expected several parts, got ${parts.length}`);
+    assert.deepEqual(parts.map((p) => p['part']), parts.map((_, i) => i + 1));
+    assert.ok(parts.every((p) => p['total'] === parts.length));
+    assert.ok(parts.every((p) => p['documents'] <= 2));
+    const names: string[] = [];
+    for (const p of parts) {
+      const full = await download(p['downloadUrl']);
+      for (const e of await readZip(Buffer.from(full.raw))) names.push(e.name);
+      const mid = Math.floor(full.raw.length / 2);
+      const a = await download(p['downloadUrl'], `bytes=0-${mid - 1}`);
+      const b = await download(p['downloadUrl'], `bytes=${mid}-`);
+      assert.equal(a.status, 206);
+      assert.equal(sha256(Buffer.concat([a.raw, b.raw])), p['sha256'], 'a resumed download reassembles to the recorded hash');
+    }
+    assert.deepEqual(names, Array.from({ length: 7 }, (_, i) => `${pad(i)}_bulk-830-${i}.pdf`));
+  });
+
+  it('bundles the documents that succeeded when some failed, and the manifest names the failures', async () => {
+    const renderer = new FakeRenderer({ beforeRender: (n) => { if (n === 3) throw new PermanentRenderError('invalid_document', 'row 7'); } });
+    await startWorker({ renderer });
+    const res = await post(app, '/v1/jobs', bulkBody(6, 840));
+    const rid = res.body['requestId'];
+    const j = await pollJob(rid, (x) => x['bundle']?.state === 'ready');
+    assert.equal(j['status'], 'partial');
+    const entries = await readZip(Buffer.from((await download(j['bundle'].parts[0].downloadUrl)).raw));
+    assert.equal(entries.length, 5);
+    const m = (await get(`/v1/jobs/${rid}/manifest`)).json();
+    const failed = m['documents'].filter((d: any) => d.status === 'permanent_failed');
+    assert.equal(failed.length, 1);
+    assert.deepEqual([failed[0].filename, failed[0].part, failed[0].downloadUrl, failed[0].errorCode], [null, null, null, 'invalid_document']);
+  });
+
+  it('reports the bundle as unavailable when every document failed', async () => {
+    await startWorker({ renderer: new FakeRenderer({ beforeRender: () => { throw new PermanentRenderError('invalid_document', 'no'); } }) });
+    const res = await post(app, '/v1/jobs', bulkBody(3, 850));
+    const j = await pollJob(res.body['requestId'], bundleSettled);
+    assert.equal(j['status'], 'failed');
+    assert.equal(j['bundle'].state, 'unavailable');
+    assert.deepEqual(j['bundle'].parts, []);
+  });
+
+  it('refuses to bundle a stored PDF that no longer matches its recorded hash', async () => {
+    await startWorker({ cfg: { ...quick, BUNDLE_RETRY_SECONDS: 0.1 } });
+    const docs = bulkBody(3, 900).documents;
+    for (const document of docs) {
+      assert.equal((await post(app, '/v1/documents:render?wait=3000', { customerId: 'cust-1', provenance: prov, document })).status, 200);
+    }
+    const victim = (await pool.query('SELECT s3_key FROM pdf.documents ORDER BY created_at LIMIT 1')).rows[0].s3_key as string;
+    await storage.put(victim, Buffer.from('%PDF-swapped'));
+    // Same content again: every job is a cache hit, so the bundle is assembled straight away.
+    const res = await post(app, '/v1/jobs', { customerId: 'cust-1', provenance: prov, documents: docs });
+    const j = await pollJob(res.body['requestId'], bundleSettled, 20_000);
+    assert.equal(j['bundle'].state, 'failed');
+    assert.match(j['bundle'].error, /does not match its recorded SHA-256/);
+    assert.deepEqual(j['bundle'].parts, [], 'nothing may be published');
+    assert.equal((await pool.query('SELECT bundle_attempts n FROM pdf.requests ORDER BY created_at DESC LIMIT 1')).rows[0].n, 3);
+  });
+
+  it('a bundle whose assembler died is picked up again after its lease expires', async () => {
+    const first = await startWorker({ cfg: quick });
+    const docs = bulkBody(3, 910).documents;
+    for (const document of docs) await post(app, '/v1/documents:render?wait=3000', { customerId: 'cust-1', provenance: prov, document });
+    await first.stop();
+    started.pop();
+    const res = await post(app, '/v1/jobs', { customerId: 'cust-1', provenance: prov, documents: docs });
+    const rid = res.body['requestId'];
+    const dead = await claimBundle(pool, 0.3, 3); // an assembler that claims and vanishes
+    assert.equal(dead?.id, rid);
+    assert.equal((await get(`/v1/jobs/${rid}`)).json()['bundle'].state, 'building');
+    await startWorker({ cfg: quick });
+    const j = await pollJob(rid, (x) => x['bundle']?.state === 'ready');
+    assert.equal(j['bundle'].state, 'ready');
+    assert.equal((await pool.query('SELECT bundle_attempts n FROM pdf.requests WHERE id = $1', [rid])).rows[0].n, 2);
+  });
+
+  it('a single request has no bundle', async () => {
+    await startWorker();
+    const res = await post(app, '/v1/documents:render?wait=3000', singleBody(5, 920));
+    const rid = (await pool.query('SELECT id FROM pdf.requests')).rows[0].id as string;
+    assert.equal(res.status, 200);
+    assert.equal((await get(`/v1/jobs/${rid}`)).json()['bundle'], undefined);
   });
 });

@@ -1,14 +1,18 @@
 import { hostname } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type pg from 'pg';
+import { assembleBundle } from '../bundle/bundler.js';
 import type { Config } from '../config.js';
 import {
   type JobRow,
   appendLedger,
+  claimBundle,
   claimNext,
   completeJob,
   failJob,
+  failStuckBundles,
   heartbeat,
+  releaseBundle,
   requestCapturedAt,
   sweepExpiredLeases,
   upsertDocument,
@@ -19,6 +23,7 @@ import { pinPdfDates } from '../render/pdfdates.js';
 import { bytesSha256, contentHash } from '../shared/hash.js';
 import { type Storage, documentKey, snapshotKey } from '../storage/storage.js';
 import type { JobNotifier } from './notifier.js';
+import { Wakeup } from './wakeup.js';
 
 export interface WorkerDeps {
   pool: pg.Pool;
@@ -54,6 +59,8 @@ function parseSnapshot(bytes: Uint8Array): Snapshot {
 export class Worker {
   private stopping = false;
   private readonly stopSignal = new AbortController();
+  /** Rung when a job reaches a terminal state: a bulk request may now be ready to bundle. */
+  private readonly bundleWakeup = new Wakeup();
   private loops: Promise<void>[] = [];
   private sweeper: NodeJS.Timeout | null = null;
   readonly counters = { done: 0, retry: 0, failed: 0, lost: 0 };
@@ -65,10 +72,15 @@ export class Worker {
     for (let i = 0; i < this.d.cfg.WORKER_CONCURRENCY; i++) {
       this.loops.push(this.loop(`${host}-${i}`));
     }
+    this.loops.push(this.bundleLoop());
     this.sweeper = setInterval(() => {
       sweepExpiredLeases(this.d.pool).then(
         (rows) => rows.length > 0 && this.d.log.warn('leases_expired', { jobs: rows }),
         (e: unknown) => this.d.log.error('sweep_failed', { error: String(e) }),
+      );
+      failStuckBundles(this.d.pool, this.d.cfg.BUNDLE_MAX_ATTEMPTS).then(
+        (ids) => ids.length > 0 && this.d.log.error('bundles_failed', { requests: ids }),
+        (e: unknown) => this.d.log.error('bundle_sweep_failed', { error: String(e) }),
       );
     }, this.d.cfg.SWEEP_INTERVAL_MS);
   }
@@ -100,6 +112,37 @@ export class Worker {
       await this.processOne(job, workerId).catch((e: unknown) =>
         log.error('process_crashed', { jobId: job?.id, error: String(e) }),
       );
+    }
+  }
+
+  /**
+   * Assembles ZIP bundles for settled bulk requests. One loop is enough: assembly is I/O plus
+   * a STORE-mode CRC, tens of ms for a 25 MB part, and it must not compete with renders.
+   */
+  private async bundleLoop(): Promise<void> {
+    const { pool, storage, cfg, log } = this.d;
+    while (!this.stopping) {
+      let claimed: { id: string; attempts: number } | null = null;
+      try {
+        claimed = await claimBundle(pool, cfg.BUNDLE_LEASE_SECONDS, cfg.BUNDLE_MAX_ATTEMPTS);
+      } catch (e) {
+        log.error('bundle_claim_failed', { error: String(e) });
+        await sleep(1000, undefined, { signal: this.stopSignal.signal }).catch(() => undefined);
+        continue;
+      }
+      if (!claimed) {
+        await this.bundleWakeup.wait(cfg.POLL_INTERVAL_MS, this.stopSignal.signal);
+        continue;
+      }
+      const t0 = Date.now();
+      try {
+        const outcome = await assembleBundle({ pool, storage, cfg }, claimed.id);
+        log.info('bundle_done', { requestId: claimed.id, outcome, attempt: claimed.attempts, ms: Date.now() - t0 });
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        const next = await releaseBundle(pool, claimed.id, cfg.BUNDLE_RETRY_SECONDS, cfg.BUNDLE_MAX_ATTEMPTS, message).catch(() => 'lost' as const);
+        log.warn('bundle_failed', { requestId: claimed.id, attempt: claimed.attempts, next, error: message });
+      }
     }
   }
 
@@ -152,6 +195,7 @@ export class Worker {
       const outcome: JobOutcome = ok ? 'done' : 'lost';
       this.counters[outcome]++;
       log.info('job_done', { jobId: job.id, outcome, ms: Date.now() - t0, bytes: pdf.length, attempt: job.attempt, leaseLost });
+      this.bundleWakeup.wake();
       return outcome;
     } catch (e) {
       const permanent = e instanceof PermanentRenderError;
@@ -162,6 +206,7 @@ export class Worker {
       const outcome: JobOutcome = status === 'queued' ? 'retry' : status === 'lost' ? 'lost' : 'failed';
       this.counters[outcome]++;
       log.warn('job_failed', { jobId: job.id, code, message, outcome, attempt: job.attempt, ms: Date.now() - t0 });
+      if (outcome === 'failed') this.bundleWakeup.wake();
       return outcome;
     } finally {
       clearInterval(hb);

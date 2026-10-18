@@ -11,6 +11,7 @@ import {
   type RequestRow,
   customerOwnsDocument,
   estimateEtaSeconds,
+  getBundle,
   getDocument,
   getDocuments,
   getRequest,
@@ -96,6 +97,26 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     }
   }
 
+  /** pending -> building -> ready, or unavailable (every document failed) / failed. */
+  async function bundleView(requestId: string): Promise<Record<string, unknown>> {
+    const b = await getBundle(pool, requestId);
+    const state = b.state === 'none' ? 'pending' : b.state === 'skipped' ? 'unavailable' : b.state;
+    return {
+      state,
+      error: b.state === 'failed' ? b.error : null,
+      parts: await Promise.all(
+        b.parts.map(async (p) => ({
+          part: p.part_no,
+          total: p.total_parts,
+          bytes: Number(p.byte_size),
+          sha256: p.sha256,
+          documents: p.entries.length,
+          downloadUrl: await storage.presignGet(p.s3_key, cfg.PRESIGN_TTL_SECONDS),
+        })),
+      ),
+    };
+  }
+
   async function requestView(r: { request: RequestRow; jobs: JobRow[] }): Promise<Record<string, unknown>> {
     const counts = { queued: 0, running: 0, done: 0, permanentFailed: 0 };
     for (const j of r.jobs) {
@@ -126,6 +147,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       etaSeconds: active ? await estimateEtaSeconds(pool, lane, cfg.WORKER_CONCURRENCY) : 0,
       capturedAt: r.request.captured_at.toISOString(),
       jobs,
+      ...(r.request.kind === 'bulk' ? { bundle: await bundleView(r.request.id) } : {}),
     };
   }
 
@@ -195,6 +217,44 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return reply.send(await requestView(r));
   });
 
+  // ---- manifest: what exists, what failed, what to resume (04 C3 layer 5) --------------
+  app.get('/v1/jobs/:id/manifest', async (req, reply) => {
+    const customer = customerOf(req);
+    const id = Uuid.safeParse((req.params as { id: string }).id);
+    if (!customer) return reply.code(400).send({ error: 'missing_customer', message: 'X-Customer-Id header is required' });
+    if (!id.success) return reply.code(404).send({ error: 'not_found' });
+    const r = await getRequest(pool, id.data);
+    if (!r || r.request.customer_id !== customer) return reply.code(404).send({ error: 'not_found' });
+    const docs = await getDocuments(pool, r.jobs.flatMap((j) => (j.document_id ? [j.document_id] : [])));
+    const b = await getBundle(pool, r.request.id);
+    const placement = new Map<number, { part: number; filename: string }>();
+    for (const p of b.parts) for (const e of p.entries) placement.set(e.docIndex, { part: p.part_no, filename: e.filename });
+    const documents = await Promise.all(
+      r.jobs.map(async (j) => {
+        const doc = j.document_id ? docs.get(j.document_id) : undefined;
+        const at = placement.get(j.doc_index);
+        return {
+          docIndex: j.doc_index,
+          docId: j.doc_id,
+          status: j.status,
+          errorCode: j.error_code,
+          filename: at?.filename ?? null,
+          part: at?.part ?? null,
+          bytes: doc ? Number(doc.byte_size) : null,
+          sha256: doc?.sha256 ?? null,
+          downloadUrl: doc ? await storage.presignGet(doc.s3_key, cfg.PRESIGN_TTL_SECONDS) : null,
+        };
+      }),
+    );
+    return reply.send({
+      requestId: r.request.id,
+      capturedAt: r.request.captured_at.toISOString(),
+      total: r.request.total_documents,
+      bundle: await bundleView(r.request.id),
+      documents,
+    });
+  });
+
   // ---- download (redirect to a time-limited URL; bytes never pass through this process) --
   app.get('/v1/documents/:id/download', async (req, reply) => {
     const customer = customerOf(req);
@@ -225,7 +285,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const size = await stat(file).then((s) => s.size, () => -1);
     if (size < 0) return reply.code(404).send({ error: 'not_found' });
 
-    reply.header('Accept-Ranges', 'bytes').header('Content-Type', key.endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream');
+    reply.header('Accept-Ranges', 'bytes').header('Content-Type', key.endsWith('.pdf') ? 'application/pdf' : key.endsWith('.zip') ? 'application/zip' : 'application/octet-stream');
     const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
     if (m) {
       let start: number;

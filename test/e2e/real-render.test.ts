@@ -26,6 +26,7 @@ import { LocalStorage } from '../../src/storage/storage.js';
 import { JobNotifier } from '../../src/worker/notifier.js';
 import { Worker } from '../../src/worker/worker.js';
 import { createTestDb } from '../integration/helpers.js';
+import { readZip } from '../zip-reader.js';
 
 const TOKEN = 'test-token-test-token';
 const CAPTURED = '2026-10-12T14:32:07+05:30'; // = 2026-10-12T09:02:07Z
@@ -50,7 +51,28 @@ async function render(rows: number, seed: number, wait = 30_000, mutate?: (d: Re
     headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}`, 'idempotency-key': `e2e-key-${++n}-${seed}` },
     payload: JSON.stringify(body(rows, seed, mutate)),
   });
-  return { status: res.statusCode, json: res.json() as Record<string, any>, ms: performance.now() - t0 };
+  let json = res.json() as Record<string, any>;
+  let status = res.statusCode;
+  // The API caps the synchronous wait at WAIT_MAX_MS whatever the caller asks for, so a slow
+  // render legitimately answers 202. A real client then polls, exactly as done here.
+  if (status === 202) {
+    const give = performance.now() + wait;
+    for (;;) {
+      const j = (await app.inject({ method: 'GET', url: `/v1/jobs/${json['requestId']}`, headers: { authorization: `Bearer ${TOKEN}`, 'x-customer-id': 'cust-1' } })).json();
+      if (j.status === 'done') {
+        status = 200;
+        json = { status: 'ready', documentId: j.jobs[0].documentId, downloadUrl: j.jobs[0].downloadUrl };
+        break;
+      }
+      if (j.status === 'failed' || performance.now() > give) {
+        status = j.status === 'failed' ? 422 : 504;
+        json = { error: j.jobs?.[0]?.errorCode ?? 'timeout' };
+        break;
+      }
+      await sleep(25);
+    }
+  }
+  return { status, json, ms: performance.now() - t0 };
 }
 const pathOf = (u: string): string => new URL(u).pathname + new URL(u).search;
 const pct = (xs: number[], p: number): number => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.ceil((p / 100) * xs.length) - 1)]!;
@@ -235,5 +257,27 @@ describe('real Chromium through the whole stack', () => {
     const s = (performance.now() - t0) / 1000;
     assert.ok(partial);
     console.log(`METRIC bulk 20 x 25-row: ${s.toFixed(1)} s (${((20 / s) * 60).toFixed(0)} docs/min)`);
+
+    // The bundle: real PDFs zipped, every one still a valid multi-page document.
+    let bundle: Record<string, any> | undefined;
+    for (let i = 0; i < 100 && bundle?.['state'] !== 'ready'; i++) {
+      const j = (await app.inject({ method: 'GET', url: `/v1/jobs/${id}`, headers: { authorization: `Bearer ${TOKEN}`, 'x-customer-id': 'cust-1' } })).json();
+      bundle = j.bundle;
+      if (bundle?.['state'] !== 'ready') await sleep(100);
+    }
+    assert.equal(bundle?.['state'], 'ready');
+    const tBundle = (performance.now() - t0) / 1000;
+    let total = 0;
+    for (const p of bundle!['parts'] as Record<string, any>[]) {
+      const z = await app.inject({ method: 'GET', url: pathOf(p['downloadUrl']) });
+      assert.equal(createHash('sha256').update(z.rawPayload).digest('hex'), p['sha256']);
+      for (const e of await readZip(Buffer.from(z.rawPayload))) {
+        assert.equal(e.data.subarray(0, 5).toString(), '%PDF-');
+        assert.ok((await PDFDocument.load(e.data)).getPageCount() >= 2, `${e.name} should be a real multi-page PDF`);
+        total++;
+      }
+    }
+    assert.equal(total, 20);
+    console.log(`METRIC bundle ready ${(tBundle - s).toFixed(2)} s after the last document; ${(bundle!['parts'] as unknown[]).length} part(s), ${total} PDFs verified`);
   });
 });
