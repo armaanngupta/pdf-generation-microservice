@@ -2,60 +2,60 @@
 
 ### load-sat-cpus1-poll1000
 
-`{"label":"sat-cpus1-poll1000","cpuMax":"100000 100000","memMax":"3221225472","workers":"2","minSeconds":45,"minSamples":30,"pollMs":1000}`
+*1 CPU · 3 GiB memory cap · 2 workers · client polls every 1000 ms · each step >= 45 s and >= 30 samples*
 
-| offered /min | n | ok | 429 | fail | answered directly | client p50 (s) | client p95 (s) | client max (s) | server p95 (s) | achieved /min | max queue | CPU | clock |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 80 | 73 | 73 | 0 | 0 | 29% | 4.77 | 10.61 | 11.11 | 9.83 | 78 | 15 | 95% | ok |
-| 120 | 82 | 82 | 0 | 0 | 18% | 10.43 | 18.30 | 18.72 | 17.58 | 78 | 29 | 99% | ok |
-| 160 | 110 | 110 | 0 | 0 | 5% | 27.31 | 50.10 | 50.70 | 48.99 | 70 | 60 | 99% | ok |
+| offered /min | ok / sent | 429 / failed | answered directly | client p50 / p95 / max (s) | server p95 (s) | achieved /min | max queue | CPU | clock |
+|---|---|---|---|---|---|---|---|---|---|
+| 80 | 73 / 73 | 0 / 0 | 29% | 4.77 / 10.61 / 11.11 | 9.83 | 78 | 15 | 95% | ok |
+| 120 | 82 / 82 | 0 / 0 | 18% | 10.43 / 18.30 / 18.72 | 17.58 | 78 | 29 | 99% | ok |
+| 160 | 110 / 110 | 0 / 0 | 5% | 27.31 / 50.10 / 50.70 | 48.99 | 70 | 60 | 99% | ok |
 
 ### load-sat-cpus1
 
-`{"label":"sat-cpus1","cpuMax":"100000 100000","memMax":"3221225472","workers":"2","minSeconds":45,"minSamples":30}`
+*1 CPU · 3 GiB memory cap · 2 workers · each step >= 45 s and >= 30 samples*
 
-| offered /min | n | ok | 429 | fail | answered directly | client p50 (s) | client p95 (s) | client max (s) | server p95 (s) | achieved /min | max queue | CPU | clock |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 20 | 39 | 39 | 0 | 0 | 100% | 0.43 | 1.52 | 1.74 | n/a | 23 | 3 | 20% | unchecked |
-| 40 | 34 | 34 | 0 | 0 | 100% | 0.38 | 1.09 | 1.10 | n/a | 41 | 2 | 30% | unchecked |
-| 80 | 58 | 58 | 0 | 0 | 91% | 2.20 | 4.04 | 4.77 | n/a | 72 | 6 | 78% | unchecked |
-| 120 | 91 | 91 | 0 | 0 | 10% | 25.26 | 42.32 | 43.24 | n/a | 63 | 46 | 99% | unchecked |
-| 160 | 105 | 105 | 0 | 0 | 14% | 17.40 | 47.30 | 49.11 | n/a | 68 | 51 | 97% | unchecked |
+| offered /min | ok / sent | 429 / failed | answered directly | client p50 / p95 / max (s) | server p95 (s) | achieved /min | max queue | CPU | clock |
+|---|---|---|---|---|---|---|---|---|---|
+| 20 | 39 / 39 | 0 / 0 | 100% | 0.43 / 1.52 / 1.74 | n/a | 23 | 3 | 20% | unchecked |
+| 40 | 34 / 34 | 0 / 0 | 100% | 0.38 / 1.09 / 1.10 | n/a | 41 | 2 | 30% | unchecked |
+| 80 | 58 / 58 | 0 / 0 | 91% | 2.20 / 4.04 / 4.77 | n/a | 72 | 6 | 78% | unchecked |
+| 120 | 91 / 91 | 0 / 0 | 10% | 25.26 / 42.32 / 43.24 | n/a | 63 | 46 | 99% | unchecked |
+| 160 | 105 / 105 | 0 / 0 | 14% | 17.40 / 47.30 / 49.11 | n/a | 68 | 51 | 97% | unchecked |
 
 ### load-sat-cpus2-poll1000
 
-`{"label":"sat-cpus2-poll1000","cpuMax":"200000 100000","memMax":"3221225472","workers":"2","minSeconds":45,"minSamples":30,"pollMs":1000}`
+*2 CPUs · 3 GiB memory cap · 2 workers · client polls every 1000 ms · each step >= 45 s and >= 30 samples*
 
-| offered /min | n | ok | 429 | fail | answered directly | client p50 (s) | client p95 (s) | client max (s) | server p95 (s) | achieved /min | max queue | CPU | clock |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 120 | 103 | 103 | 0 | 0 | 73% | 2.50 | 5.42 | 6.51 | 4.50 | 136 | 11 | 93% | ok |
-| 180 | 130 | 130 | 0 | 0 | 45% | 4.20 | 6.39 | 6.57 | 5.52 | 163 | 16 | 98% | ok |
-| 240 | 177 | 177 | 0 | 0 | 12% | 27.53 | 42.75 | 44.03 | 41.74 | 122 | 93 | 99% | ok |
-| 300 | 229 | 229 | 0 | 0 | 7% | 48.09 | 70.81 | 72.31 | 69.82 | 118 | 152 | 99% | ok |
+| offered /min | ok / sent | 429 / failed | answered directly | client p50 / p95 / max (s) | server p95 (s) | achieved /min | max queue | CPU | clock |
+|---|---|---|---|---|---|---|---|---|---|
+| 120 | 103 / 103 | 0 / 0 | 73% | 2.50 / 5.42 / 6.51 | 4.50 | 136 | 11 | 93% | ok |
+| 180 | 130 / 130 | 0 / 0 | 45% | 4.20 / 6.39 / 6.57 | 5.52 | 163 | 16 | 98% | ok |
+| 240 | 177 / 177 | 0 / 0 | 12% | 27.53 / 42.75 / 44.03 | 41.74 | 122 | 93 | 99% | ok |
+| 300 | 229 / 229 | 0 / 0 | 7% | 48.09 / 70.81 / 72.31 | 69.82 | 118 | 152 | 99% | ok |
 
 ### load-sat-cpus2
 
-`{"label":"sat-cpus2","cpuMax":"200000 100000","memMax":"3221225472","workers":"2","minSeconds":45,"minSamples":30}`
+*2 CPUs · 3 GiB memory cap · 2 workers · each step >= 45 s and >= 30 samples*
 
-| offered /min | n | ok | 429 | fail | answered directly | client p50 (s) | client p95 (s) | client max (s) | server p95 (s) | achieved /min | max queue | CPU | clock |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 20 | 34 | 34 | 0 | 0 | 100% | 0.27 | 0.70 | 0.81 | n/a | 20 | 2 | 8% | unchecked |
-| 60 | 41 | 41 | 0 | 0 | 100% | 0.27 | 0.86 | 0.95 | n/a | 55 | 3 | 20% | unchecked |
-| 120 | 101 | 101 | 0 | 0 | 100% | 0.29 | 2.30 | 2.91 | n/a | 136 | 8 | 58% | unchecked |
-| 180 | 137 | 137 | 0 | 0 | 10% | 11.61 | 27.43 | 28.15 | n/a | 117 | 57 | 96% | unchecked |
-| 240 | 198 | 198 | 0 | 0 | 7% | 29.12 | 60.53 | 62.08 | n/a | 111 | 111 | 99% | unchecked |
-| 300 | 211 | 211 | 0 | 0 | 13% | 32.73 | 64.92 | 66.91 | n/a | 113 | 120 | 99% | unchecked |
+| offered /min | ok / sent | 429 / failed | answered directly | client p50 / p95 / max (s) | server p95 (s) | achieved /min | max queue | CPU | clock |
+|---|---|---|---|---|---|---|---|---|---|
+| 20 | 34 / 34 | 0 / 0 | 100% | 0.27 / 0.70 / 0.81 | n/a | 20 | 2 | 8% | unchecked |
+| 60 | 41 / 41 | 0 / 0 | 100% | 0.27 / 0.86 / 0.95 | n/a | 55 | 3 | 20% | unchecked |
+| 120 | 101 / 101 | 0 / 0 | 100% | 0.29 / 2.30 / 2.91 | n/a | 136 | 8 | 58% | unchecked |
+| 180 | 137 / 137 | 0 / 0 | 10% | 11.61 / 27.43 / 28.15 | n/a | 117 | 57 | 96% | unchecked |
+| 240 | 198 / 198 | 0 / 0 | 7% | 29.12 / 60.53 / 62.08 | n/a | 111 | 111 | 99% | unchecked |
+| 300 | 211 / 211 | 0 / 0 | 13% | 32.73 / 64.92 / 66.91 | n/a | 113 | 120 | 99% | unchecked |
 
 ### load-sat-under-hog
 
-`{"label":"sat-under-hog","cpuMax":"-1 100000","memMax":"3221225472","workers":"2","minSeconds":45,"minSamples":20,"pollMs":500}`
+*no CPU quota (CPU shares decide) · 3 GiB memory cap · 2 workers · client polls every 500 ms · each step >= 45 s and >= 20 samples*
 
-| offered /min | n | ok | 429 | fail | answered directly | client p50 (s) | client p95 (s) | client max (s) | server p95 (s) | achieved /min | max queue | CPU | clock |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 10 | 25 | 25 | 0 | 0 | 96% | 2.07 | 3.31 | 3.89 | 3.10 | 12 | 3 | n/a | ok |
-| 20 | 28 | 28 | 0 | 0 | 96% | 2.21 | 3.25 | 4.62 | 2.91 | 24 | 3 | n/a | ok |
-| 30 | 25 | 25 | 0 | 0 | 52% | 3.01 | 5.97 | 6.41 | 5.45 | 31 | 5 | n/a | ok |
-| 40 | 38 | 38 | 0 | 0 | 29% | 4.58 | 11.05 | 11.52 | 10.51 | 43 | 9 | n/a | ok |
+| offered /min | ok / sent | 429 / failed | answered directly | client p50 / p95 / max (s) | server p95 (s) | achieved /min | max queue | CPU | clock |
+|---|---|---|---|---|---|---|---|---|---|
+| 10 | 25 / 25 | 0 / 0 | 96% | 2.07 / 3.31 / 3.89 | 3.10 | 12 | 3 | n/a | ok |
+| 20 | 28 / 28 | 0 / 0 | 96% | 2.21 / 3.25 / 4.62 | 2.91 | 24 | 3 | n/a | ok |
+| 30 | 25 / 25 | 0 / 0 | 52% | 3.01 / 5.97 / 6.41 | 5.45 | 31 | 5 | n/a | ok |
+| 40 | 38 / 38 | 0 / 0 | 29% | 4.58 / 11.05 / 11.52 | 10.51 | 43 | 9 | n/a | ok |
 
 ### load-burst10-cpus2
 
@@ -68,6 +68,8 @@
 - bundles [{"state":"ready","n":2}]
 
 ### load-burst60-cpus2-INVALID-machine-slept
+
+> **EXCLUDED FROM ALL CONCLUSIONS.** The machine slept during this run, so every DB-timestamp latency below (including the multi-thousand-second values) is a clock artefact. Kept only as the record of the failure (`docs/DEAD-ENDS.md` E13); the valid rerun is the next section.
 
 - clock check: not recorded (earlier harness version)
 - arrivals: {"singles":996,"bulkRequests":10,"bulkDocs":1000}; single submit HTTP {"200":1,"202":995}; bulk submit HTTP {"202":3,"429":7}
