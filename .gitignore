@@ -6,3 +6,4 @@ dist/
 bench/tmp/
 __pycache__/
 *.pyc
+deploy/auth/
