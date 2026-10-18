@@ -26,6 +26,14 @@
 > **ESTIMATE — unverified** until `bash bench/sweep.sh` is rerun on an r6i.large-class
 > instance; §B.7 shows the result if the real vCPU is 2× slower.
 
+> **PHASE 5 UPDATE — whole-stack load tests supersede the render-only capacity in §B.7
+> (`docs/LOAD-TEST.md`).** Phase 1 measured the *renderer*; Phase 5 measured the *service* (API,
+> worker, Chromium, Postgres, storage, request handling, on a CPU-limited box). The service's
+> capacity is about **half** the render-only figure, because receiving and bookkeeping requests
+> costs roughly half the CPU. §B.8 carries the current numbers. Everything about the design that
+> was not a capacity figure (queue, priority, admission control, snapshots, bundles, ledger) held.
+> Two defects the load tests found are fixed (`docs/DEAD-ENDS.md` E10, E11).
+
 ## Governing constraints
 
 | # | Constraint | Class |
@@ -330,7 +338,7 @@ implied.
 
 ---
 
-### B.7 Capacity on measured service times (Phase 1) — current figures
+### B.7 Capacity on measured service times (Phase 1) — RENDER-ONLY; whole-stack figures are in §B.8
 
 Source: `docs/BENCHMARKS.md`. Reference document: a **100-row invoice** (513 KB, inside the
 assignment's 100 KB–1 MB range), warm browser, `C ≈ 0.5 CPU-s`. Capacity `μ = available
@@ -394,6 +402,29 @@ why heavy renders must not occupy every slot (§D.4). A sustained interactive bu
 **Memory** is no longer a capacity constraint for typical documents: ~35–65 MB per render
 plus ~100–145 MB per warm browser (≈ 0.3–0.4 GB for two workers) against a 3 GB cap.
 It becomes the constraint only for large documents (§D.4).
+
+### B.8 Whole-stack load tests (Phase 5) — current figures
+
+Source: `docs/LOAD-TEST.md`; tables generated from `bench/results/load-*.jsonl`. Unique 25-row
+invoices, the API and worker as separate processes with real Chromium in a CPU-limited
+container, Postgres outside it, local-disk storage, a load generator on the same box standing
+in for Django. **Dev laptop, not an r6i.large** (see the caveat at the top).
+
+| | Measured |
+|---|---|
+| Throughput at saturation | ~136–163/min (2 CPUs); ~70–78/min (1 CPU); **~44/min** with the renderer at 1/6 of a CPU-hungry neighbour's weight on the same two CPUs (identical in two runs) |
+| Single-request p95 < 5 s holds to | ~60/min (2 CPUs); ~40/min (1 CPU); ~20/min at the 1:6 floor (p95 ≈ 3.3 s, median ≈ 2.1 s). The knee is at ~120/min (2 CPUs) and ~80/min (1 CPU) |
+| Headroom over normal load (2.84/min) | ≥ 7× on the p95 criterion at the floor (20/min); ≥ 15× on raw floor throughput (44/min); far more with a quiet neighbour |
+| Stated peak, 10 s burst (365 docs) | queue peaks at 343; **drains in 91 s**; interactive latency p50 21 s / p95 36 s; bulk p50 70 s |
+| Stated peak, 60 s burst (2,000 docs) | queue peaks at 1,174; **drains in 333 s**; interactive p50 126 s / p95 220 s; bulk p50 336 s; **7 of 10 bulk requests shed with 429**, no single rejected |
+| Cost of receiving a burst | service rate falls from ~212–227/min (draining) to ~114–130/min while 1,000/min arrive: ~40% of the box |
+| 5-minute burst | **ESTIMATE:** the 5,000-job cap fills; ≈ 24 min to drain at ~212/min; later arrivals get 429 (was "9.6 h" on the unmeasured rate) |
+| Sustained interactive burst vs the 5 s target | **Not met**, confirmed: the request is *answered* in ~0.3 s (202 + ETA) but the document arrives after its place in the queue |
+| Worker `SIGKILL` mid-bulk | 60/60 documents, 2 retried, bundle published, ~14 s; Chromium now exits with its parent (was: 2 orphaned browsers) |
+| CPU-weight containment of the ERP | the renderer is throttled as designed; **the neighbour's own slowdown was not cleanly measured** (baseline varied 98M–148M with laptop clock speed) |
+
+The B.4/B.5/B.7 drain and p95 tables above are retained as the render-only reasoning trail; use
+this section for any figure that goes into `APPROACH.md`.
 
 ## C. Requirement conflicts that remain
 
