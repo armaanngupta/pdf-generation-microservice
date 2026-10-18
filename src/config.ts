@@ -11,6 +11,8 @@ const Env = z.object({
    * set a stable, dedicated name.
    */
   VERIFY_BASE_URL: z.string().url().optional(),
+  /** CORS origin for signed file downloads (the ERP's origin, or '*': the URL is the capability). */
+  FILES_CORS_ORIGIN: z.string().default('*'),
   URL_SIGNING_SECRET: z.string().min(16),
   /** Shared secret with the Django client library (the monolith owns identity). */
   SERVICE_TOKEN: z.string().min(16),

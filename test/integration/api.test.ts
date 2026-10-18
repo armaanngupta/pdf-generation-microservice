@@ -767,3 +767,40 @@ describe('synchronous wait', () => {
     await a.close();
   });
 });
+
+describe('browser access to signed downloads (CORS) and verification hashes', () => {
+  it('answers the Range preflight and exposes the headers a progress/resume UI needs', async () => {
+    await startWorker();
+    const res = await post(app, '/v1/documents:render?wait=3000', singleBody(5, 1400));
+    const url = pathOf(res.body['downloadUrl']);
+
+    const pre = await app.inject({
+      method: 'OPTIONS', url,
+      headers: { origin: 'http://erp.example', 'access-control-request-method': 'GET', 'access-control-request-headers': 'range' },
+    });
+    assert.equal(pre.statusCode, 204);
+    assert.equal(pre.headers['access-control-allow-origin'], '*');
+    assert.match(String(pre.headers['access-control-allow-headers']), /range/i);
+
+    const part = await app.inject({ method: 'GET', url, headers: { range: 'bytes=0-9', origin: 'http://erp.example' } });
+    assert.equal(part.statusCode, 206);
+    assert.equal(part.headers['access-control-allow-origin'], '*');
+    for (const h of ['Content-Length', 'Content-Range', 'Accept-Ranges']) {
+      assert.match(String(part.headers['access-control-expose-headers']), new RegExp(h, 'i'), `${h} must be exposed`);
+    }
+    // An invalid signature is still refused (CORS is not a bypass).
+    assert.equal((await app.inject({ method: 'GET', url: url.replace(/sig=[0-9a-f]{4}/, 'sig=0000') })).statusCode, 403);
+  });
+
+  it('job views and the manifest expose each document\'s content hash (the QR/verify key)', async () => {
+    await startWorker();
+    const res = await post(app, '/v1/jobs', bulkBody(3, 1410));
+    const rid = res.body['requestId'];
+    const j = await pollJob(rid, (x) => x['bundle']?.state === 'ready');
+    const hashes = (await pool.query(`SELECT content_hash FROM pdf.jobs WHERE request_id = $1 ORDER BY doc_index`, [rid])).rows.map((r) => r.content_hash);
+    assert.deepEqual(j['jobs'].map((x: any) => x['contentHash']), hashes);
+    assert.ok(hashes.every((h: string) => /^[0-9a-f]{64}$/.test(h)));
+    const m = (await get(`/v1/jobs/${rid}/manifest`)).json();
+    assert.deepEqual(m['documents'].map((d: any) => d['contentHash']), hashes);
+  });
+});

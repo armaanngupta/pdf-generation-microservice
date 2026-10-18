@@ -138,6 +138,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           docId: j.doc_id,
           status: j.status,
           documentId: j.document_id,
+          // Lets a client build the verification URL (/v1/verify/<contentHash>) for a document.
+          contentHash: j.content_hash,
           downloadUrl: doc ? await storage.presignGet(doc.s3_key, cfg.PRESIGN_TTL_SECONDS) : null,
           errorCode: j.error_code,
         };
@@ -186,6 +188,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         return reply.code(200).send({
           status: 'ready',
           documentId: doc.id,
+          contentHash: doc.content_hash,
           downloadUrl: await storage.presignGet(doc.s3_key, cfg.PRESIGN_TTL_SECONDS),
         });
       }
@@ -246,6 +249,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           docIndex: j.doc_index,
           docId: j.doc_id,
           status: j.status,
+          contentHash: j.content_hash,
           errorCode: j.error_code,
           filename: at?.filename ?? null,
           part: at?.part ?? null,
@@ -278,7 +282,24 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
 
   // ---- local signed file serving with Range support (dev/test stand-in for S3) ---------
+  // A browser page on another origin (the ERP) downloads these signed URLs directly so it can show
+  // progress and resume with Range. The URL itself is the capability, so '*' is acceptable; set
+  // FILES_CORS_ORIGIN to the ERP's origin to tighten it. Range forces a preflight.
+  const filesCors = (reply: FastifyReply): FastifyReply =>
+    reply
+      .header('Access-Control-Allow-Origin', cfg.FILES_CORS_ORIGIN)
+      .header('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Type')
+      .header('Vary', 'Origin');
+  app.options('/v1/files/*', async (_req, reply) =>
+    filesCors(reply)
+      .header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
+      .header('Access-Control-Allow-Headers', 'Range')
+      .header('Access-Control-Max-Age', '600')
+      .code(204)
+      .send(),
+  );
   app.get('/v1/files/*', async (req, reply) => {
+    filesCors(reply);
     const local = deps.localStorage;
     if (!local) return reply.code(404).send({ error: 'not_found' });
     const key = (req.params as { '*': string })['*'];
