@@ -106,8 +106,12 @@ requiring validation, never as established fact.
   (real Chromium, in Docker) tests pass; `docker compose up` verified with real `curl`.
   Several tests were mutation-checked (`docs/DEAD-ENDS.md` §E). Measured end-to-end p95
   573 ms (laptop, `docs/BENCHMARKS.md` §10).
-- **Not built:** bulk ZIP/bundle assembly, purchase-order template, verify endpoints + QR
-  footer (Phase 4), S3 implementation, chunked rendering (demoted to stretch, `09` §D.4),
+- **Bulk ZIP bundles built** (`src/bundle`, migration 004): parts <=25 MB, deterministic,
+  per-PDF hash re-check, leased assembly, manifest endpoint. 33 unit + 48 integration + 11
+  e2e tests; the e2e suite was run 5x clean after a flaky-test fix (`docs/DEAD-ENDS.md` E6).
+  Quote latency as a RANGE (`docs/BENCHMARKS.md` §10.1), not a single run.
+- **Not built:** purchase-order template, verify endpoints + QR footer (Phase 4), S3
+  implementation, 7-day bundle expiry, chunked rendering (demoted to stretch, `09` §D.4),
   Phase 5 load/containment tests, `APPROACH.md` and the architecture diagram (Phase 6).
 - Design change vs `02`: per-document content-addressed snapshots, not one blob (`09` §D.5).
 - First three commits exist (`git log`); everything after them is uncommitted.

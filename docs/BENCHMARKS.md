@@ -193,3 +193,25 @@ statistical claims.
   **not measured**.
 - The test asserts p95 < 5 s and passes with ~9× margin on this hardware. That is a
   statement about this machine, not about an r6i.large (§1, threat 1).
+
+### 10.1 Spread across repeat runs
+
+The first run above is one sample. The suite was then run six more times (same container
+settings; one of those runs also produced the bulk-8.2 s figure). Run-to-run spread on this
+laptop is large enough that single numbers should not be quoted without it:
+
+| Measurement | Range over the runs |
+|---|---|
+| Warm single request, API→response, p50 / p95 | **283–424 ms / 424–730 ms** |
+| First render after start (cold browser) | 879–1412 ms |
+| One 1000-row document | 2.3–5.4 s (five runs: 2315, 2342, 2402, 3139, 5445 ms) |
+| 6 simultaneous 25-row singles, slowest | 2.7–3.8 s |
+| Bulk of 20 × 25-row documents | 5.8–8.2 s (≈147–207 docs/min) |
+| Bundle ready after the last document finished | 0.01–0.15 s (20 PDFs, one 3 MB part) |
+
+- A 1000-row document can take over 5 s on its own here, so it will often exceed the
+  `WAIT_MAX_MS` (3.5 s) window and answer **202**. That is by design (heavy documents go
+  async), but it means the "5 s download start" target is not met for 1000-row documents on
+  this hardware; they are the documents the exclusive rule exists for.
+- The bundle step adds almost nothing: assembling and storing 20 PDFs (STORE mode, CRC,
+  SHA-256) is tens of milliseconds.
