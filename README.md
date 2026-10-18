@@ -14,12 +14,13 @@ exists to produce measured evidence for them. Start with `.claude/CLAUDE.md` and
 | `src/worker` | Lease-based job claim (`FOR UPDATE SKIP LOCKED`), heartbeat, render, store, ledger, retry; `LISTEN/NOTIFY` wake-up |
 | `src/render` | Warm Chromium pool, network fully blocked, hard timeout that kills the browser, PDF date pinning |
 | `src/service/submit.ts` | Validation, admission control, idempotency, snapshot storage, enqueue |
+| `src/templates` | Handlebars templates (`invoice-gst`, `purchase-order`), their Zod schemas, and `registry.ts`, the single place that says which document types and versions can be rendered |
 | `src/bundle` | Bulk ZIP bundles: ≤25 MB STORE-mode parts, deterministic bytes, per-PDF hash re-check, leased assembly with retry; manifest for resumable downloads (`GET /v1/jobs/:id/manifest`) |
 | `db/` | Migrations (queue, documents, hash-chain ledger) and the queue SQL |
 | `bench/` | Phase 1 measurement harness; raw results in `bench/results/` |
 | `docs/` | `BENCHMARKS.md`, `DEAD-ENDS.md`, generated tables |
 
-**Not built yet:** the purchase-order template, the tamper-verify endpoints and QR footer,
+**Not built yet:** the tamper-verify endpoints and QR footer,
 S3 storage (local disk stands in behind the same interface), 7-day bundle expiry (an S3
 lifecycle rule in production), chunked rendering, real-hardware benchmarks.
 

@@ -110,7 +110,11 @@ requiring validation, never as established fact.
   per-PDF hash re-check, leased assembly, manifest endpoint. 33 unit + 48 integration + 11
   e2e tests; the e2e suite was run 5x clean after a flaky-test fix (`docs/DEAD-ENDS.md` E6).
   Quote latency as a RANGE (`docs/BENCHMARKS.md` §10.1), not a single run.
-- **Not built:** purchase-order template, verify endpoints + QR footer (Phase 4), S3
+- **Purchase-order template built** (`purchase-order@0.1.0`) behind `src/templates/registry.ts`
+  (one source of truth for types/versions/schemas). Escaping is tested directly for both
+  templates and mutation-checked. Now 41 unit + 52 integration + 12 e2e (real Chromium) tests.
+  Templates are pre-release: once shipped, ANY change must bump the version (it is ledgered).
+- **Not built:** verify endpoints + QR footer (Phase 4), S3
   implementation, 7-day bundle expiry, chunked rendering (demoted to stretch, `09` §D.4),
   Phase 5 load/containment tests, `APPROACH.md` and the architecture diagram (Phase 6).
 - Design change vs `02`: per-document content-addressed snapshots, not one blob (`09` §D.5).

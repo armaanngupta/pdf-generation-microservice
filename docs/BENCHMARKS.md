@@ -208,6 +208,7 @@ laptop is large enough that single numbers should not be quoted without it:
 | 6 simultaneous 25-row singles, slowest | 2.7–3.8 s |
 | Bulk of 20 × 25-row documents | 5.8–8.2 s (≈147–207 docs/min) |
 | Bundle ready after the last document finished | 0.01–0.15 s (20 PDFs, one 3 MB part) |
+| One 40-row purchase order, API→response (5 runs) | 208–354 ms, 3 pages, ~216 KB |
 
 - A 1000-row document can take over 5 s on its own here, so it will often exceed the
   `WAIT_MAX_MS` (3.5 s) window and answer **202**. That is by design (heavy documents go
