@@ -114,7 +114,8 @@ requiring validation, never as established fact.
   (one source of truth for types/versions/schemas). Escaping is tested directly for both
   templates and mutation-checked. Now 41 unit + 52 integration + 12 e2e (real Chromium) tests.
   Templates are pre-release: once shipped, ANY change must bump the version (it is ledgered).
-- **Not built:** verify endpoints + QR footer (Phase 4), S3
+- **Tamper verification built** (Phase 4): footer QR + URL on every PDF (content-hash URL, NOT the doc id: `docs/DEAD-ENDS.md` E8), public `GET/POST /v1/verify`, authenticated full-chain audit `GET /v1/ledger/verify`. 46 unit + 61 integration + 13 e2e tests; mutation-checked. NOT built: rate limiting on public verify, KMS-signed ledger root.
+- **Not built:** S3
   implementation, 7-day bundle expiry, chunked rendering (demoted to stretch, `09` §D.4),
   Phase 5 load/containment tests, `APPROACH.md` and the architecture diagram (Phase 6).
 - Design change vs `02`: per-document content-addressed snapshots, not one blob (`09` §D.5).
