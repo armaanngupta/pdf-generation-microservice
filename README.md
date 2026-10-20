@@ -1,13 +1,13 @@
 # TranZact PDF Service
 
+**Documentation site:** <https://pdf-generation-microservice.vercel.app/>
+
 A PDF generation microservice for an ERP: single documents and bulk requests of up to 100,
 rendered with Puppeteer from HTML templates, buffered by a Postgres-backed queue, and designed
 to run on the existing r6i.large next to the Django monolith.
 
 The graded write-up is **[`APPROACH.md`](APPROACH.md)**. The code exists to produce measured
 evidence for it, and a demo ERP lets you watch the non-functional requirements happen.
-
-**Documentation site:** architecture, results, API and status, built from this repo with MkDocs (`website/`, `mkdocs.yml`) and deployed on Vercel (`vercel.json`). Preview locally: `pip install -r website/requirements.txt && mkdocs serve`.
 
 **Live demo:** <https://tranzact-pdf.duckdns.org> (mock data, no login). Timings shown in the UI
 are live readings from that VM, not benchmarks; the benchmark evidence is in [`docs/`](docs/).
