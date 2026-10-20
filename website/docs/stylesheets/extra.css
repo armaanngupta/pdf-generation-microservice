@@ -1,0 +1,19 @@
+/* Light touches only: Material does the heavy lifting. */
+.md-grid { max-width: 76rem; }
+.mermaid { text-align: center; }
+.md-typeset h1 { font-weight: 700; letter-spacing: -0.01em; }
+.md-typeset .grid.cards > ul > li { border-radius: 0.5rem; }
+.md-typeset img { border-radius: 0.4rem; }
+.md-typeset figure { margin: 1.2em 0; }
+.md-typeset figcaption { font-size: 0.8rem; opacity: 0.8; }
+
+/* Horizontal bar chart, themed through Material's variables (works in light and dark). */
+.bars { margin: 1.2em 0; display: grid; gap: 0.55rem; }
+.bars .row { display: grid; grid-template-columns: 11rem 1fr; align-items: center; gap: 0.75rem; font-size: 0.8rem; }
+.bars .track { background: var(--md-default-fg-color--lightest); border-radius: 0.25rem; height: 1.45rem; position: relative; }
+.bars .fill { background: var(--md-primary-fg-color); height: 100%; border-radius: 0.25rem; min-width: 3px; }
+.bars .fill.demand { background: var(--md-accent-fg-color); }
+.bars .val { position: absolute; left: 0.5rem; top: 0; line-height: 1.45rem; font-weight: 600; color: var(--md-default-fg-color); mix-blend-mode: normal; }
+@media (max-width: 40em) { .bars .row { grid-template-columns: 1fr; gap: 0.2rem; } }
+
+.hero-actions { margin: 1.2em 0 1.6em; }
