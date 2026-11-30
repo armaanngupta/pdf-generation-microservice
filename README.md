@@ -9,12 +9,6 @@ to run on the existing r6i.large next to the Django monolith.
 The graded write-up is **[`APPROACH.md`](APPROACH.md)**. The code exists to produce measured
 evidence for it, and a demo ERP lets you watch the non-functional requirements happen.
 
-| Main page: bulk generation, progress, ZIP bundle | Stress test: the stated peak and the queue |
-|---|---|
-| ![Demo ERP main page with a finished bulk request](assets/main-page.png) | ![Stress test page with live queue depth](assets/stress-test-page.png) |
-
-## For reviewers: where to look
-
 | Order | What | Where |
 |---|---|---|
 | 1 | The approach: capacity math, design decisions, cost, weaknesses | [`APPROACH.md`](APPROACH.md) |
