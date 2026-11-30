@@ -1,6 +1,5 @@
 # TranZact PDF Service
 
-## **Live demo:** <https://tranzact-pdf.duckdns.org>
 ## **Documentation:** <https://pdf-generation-microservice.vercel.app>
 
 A PDF generation microservice for an ERP: single documents and bulk requests of up to 100,
